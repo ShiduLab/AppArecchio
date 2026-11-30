@@ -124,6 +124,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
 
     if ($action === 'send') {
         $kind = is_string($body['kind'] ?? null) ? $body['kind'] : '';
+        if ($kind === 'text' && jircMuted($room,$self)) fail(423);
         $target = $body['to'] ?? null;
         $nonce = $body['nonce'] ?? null;
         if (!is_string($nonce) || preg_match('/^[a-f0-9-]{36}$/D', $nonce) !== 1 || !is_string($target)) fail(400);
@@ -192,7 +193,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
         $members = [];
         foreach ($room['members'] as $id => $person) {
-            $members[] = ['id'=>$id,'name'=>$person['name'],'role'=>$person['role'] ?? 'member','online'=>($person['lastSeen'] ?? 0) > $now-PRESENCE_MS];
+            $members[] = ['id'=>$id,'name'=>$person['name'],'role'=>$person['role'] ?? 'member','muted'=>jircMuted($room,$id),'online'=>($person['lastSeen'] ?? 0) > $now-PRESENCE_MS];
         }
         $counts = ['sent'=>0,'delivered'=>0,'played'=>0];
         foreach ($room['events'] as $event) {

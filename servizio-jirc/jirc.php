@@ -61,7 +61,7 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false): arr
     $name = $admin ? 'jircOp' : jircLabel($body['name'] ?? null);
     if (!$admin && strcasecmp($name,'jircOp') === 0) fail(400);
     foreach ($room['members'] as $id => $person) {
-        if (($person['browser'] ?? null) === $browser && ($person['role'] ?? '') === ($admin ? 'admin' : 'operator')) {
+        if (($person['browser'] ?? null) === $browser && ($admin ? ($person['role'] ?? '') === 'admin' : ($room['operator'] ?? null) === $id)) {
             $key = token();
             $room['members'][$id]['secret'] = digest($key);
             $room['members'][$id]['lastSeen'] = $now;
@@ -76,14 +76,36 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false): arr
     return $result;
 }
 
+function jircMuteKey(array $person, string $id): string {
+    return !empty($person['browser']) ? 'browser:' . $person['browser'] : 'member:' . $id;
+}
+
+function jircMuted(array $room, string $id): bool {
+    return isset($room['muted'][jircMuteKey($room['members'][$id],$id)]);
+}
+
 function jircModerate(array &$room, string $self, array $body): array {
     $role = $room['members'][$self]['role'] ?? '';
     $id = $body['target'] ?? null;
     $kind = $body['kind'] ?? null;
     if (!in_array($role,['operator','admin'],true)) fail(403);
-    if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['kick','ban'],true)) fail(400);
+    if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','pull-op'],true)) fail(400);
     $person = $room['members'][$id];
-    if (($person['role'] ?? '') === 'admin' || (($person['role'] ?? '') === 'operator' && $role !== 'admin')) fail(403);
+    $targetRole = $person['role'] ?? 'member';
+    if ($targetRole === 'admin' || ($targetRole === 'operator' && $role !== 'admin')) fail(403);
+    if ($kind === 'pull-op') {
+        if ($role !== 'admin') fail(403);
+        if ($targetRole !== 'member') fail(400);
+        $room['members'][$id]['role'] = 'operator';
+        return ['ok'=>true,'changed'=>true];
+    }
+    if ($kind === 'mute' || $kind === 'unmute') {
+        $key = jircMuteKey($person,$id);
+        $wasMuted = isset($room['muted'][$key]);
+        if ($kind === 'mute') $room['muted'][$key] = true;
+        else unset($room['muted'][$key]);
+        return ['ok'=>true,'changed'=>$wasMuted !== ($kind === 'mute')];
+    }
     if ($kind === 'ban') {
         if (!isset($person['ip'],$person['browser'])) fail(409);
         $room['bannedIp'][$person['ip']] = true;
@@ -99,7 +121,7 @@ function jircModerate(array &$room, string $self, array $body): array {
         $room['operator'] = null;
         if ($kind === 'ban') unset($room['creator']);
     }
-    return ['ok'=>true];
+    return ['ok'=>true,'changed'=>true];
 }
 
 function jircList(array $rooms,int $now): array {

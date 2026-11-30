@@ -80,7 +80,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
 <ul id="members"></ul>
 <dialog id="moderation" aria-labelledby="moderationTitle">
 <h2 id="moderationTitle">Moderazione</h2>
-<form method="dialog"><button value="kick">Kick</button> <button value="ban">Ban</button> <button id="whois" value="whois" hidden>Who-is</button> <button value="cancel">Chiudi</button></form>
+<form method="dialog"><button id="whois" value="whois" hidden>Who-is?</button> <button id="mute" value="mute">Mute</button> <button value="kick">Kick</button> <button value="ban">Ban</button> <button id="pullOp" value="pull-op" hidden>Pull Op</button> <button value="cancel">Chiudi</button></form>
 </dialog>
 </nav>
 </aside>
@@ -162,6 +162,11 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     moderation.querySelector('[value="kick"]').hidden = ownRow;
     moderation.querySelector('[value="ban"]').hidden = ownRow;
     get('whois').hidden = role !== 'admin';
+    const mute = get('mute');
+    mute.hidden = ownRow;
+    mute.value = person.muted ? 'unmute' : 'mute';
+    mute.textContent = person.muted ? 'Unmute' : 'Mute';
+    get('pullOp').hidden = ownRow || role !== 'admin' || person.role !== 'member';
     target = person;
     moderation.returnValue = 'cancel';
     get('moderationTitle').textContent = person.name;
@@ -184,7 +189,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   });
   moderation.addEventListener('close', async () => {
     const kind = moderation.returnValue;
-    if (kind !== 'kick' && kind !== 'ban' && kind !== 'whois') return;
+    if (!['whois','mute','unmute','kick','ban','pull-op'].includes(kind)) return;
     try {
       if (kind === 'whois') {
         const result = await send('jirc-whois',{target:target.id});
@@ -192,7 +197,11 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
         return;
       }
       await send('jirc-moderate',{target:target.id,kind});
-      status.textContent = kind === 'ban' ? 'Ban applicato.' : 'Partecipante espulso.';
+      const confirmation = {
+        mute:'Mute applicato.', unmute:'Mute rimosso.', kick:'Partecipante espulso.',
+        ban:'Ban applicato.', 'pull-op':target.name + ' è ora Operator.'
+      };
+      status.textContent = confirmation[kind];
       refresh();
     } catch {
       status.textContent = 'Moderazione non riuscita.';
@@ -400,7 +409,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       status.textContent = 'Connesso alla stanza.';
       refresh();
     } catch (error) {
-      status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : 'Invio non riuscito. Il testo è ancora qui.';
+      status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : error.message === '423' ? 'Sei in mute in questa stanza. Il testo è ancora qui.' : 'Invio non riuscito. Il testo è ancora qui.';
     } finally {
       sending = false;
       button.disabled = false;

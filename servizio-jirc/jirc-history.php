@@ -81,7 +81,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
                 if ($seed || $event['id'] === $result['id']) historyMessage($db,$id,$event,$room['members'] + ($old['members'] ?? []));
             }
         }
-        if ($action === 'jirc-moderate' && isset($old['members'][$body['target']]) && !isset($current['members'][$body['target']])) {
+        if ($action === 'jirc-moderate' && !empty($result['changed']) && isset($old['members'][$body['target']]) && isset($rooms[$id])) {
             [, $actor] = identity($before);
             historyQuery($db,'INSERT INTO archive_moderation (room,stamp,action,actor,target) VALUES (?,?,?,?,?)',[
                 $id,$now,$body['kind'],$old['members'][$actor]['name'],$old['members'][$body['target']]['name']
@@ -106,7 +106,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
                 ]);
                 $session = ['id'=>$db->lastInsertId()];
             } else {
-                historyQuery($db,'UPDATE archive_sessions SET last_seen=? WHERE id=?',[$seen,$session['id']]);
+                historyQuery($db,'UPDATE archive_sessions SET last_seen=?,role=? WHERE id=?',[$seen,$person['role'] ?? 'member',$session['id']]);
             }
             if (!empty($person['address']) && $seen > 0) {
                 historyQuery($db,'INSERT INTO archive_addresses VALUES (?,?,?,?) ON CONFLICT(session,ip) DO UPDATE SET last_seen=excluded.last_seen',
