@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/jirc.php';
+require __DIR__ . '/jirc-auth.php';
 require __DIR__ . '/jirc-history.php';
 
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -29,10 +30,6 @@ function validToken(mixed $value): bool {
 }
 
 function authToken(): string {
-    if (($_GET['action'] ?? '') === 'jirc-whois' && jircAdmin()) {
-        $member = $_SERVER['HTTP_X_JIRC_MEMBER'] ?? '';
-        return validToken($member) ? $member : '';
-    }
     $value = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     return preg_match('/^Bearer ([a-f0-9]{48})$/D', $value, $found) === 1 ? $found[1] : '';
 }
@@ -53,7 +50,9 @@ function identity(array $rooms): array {
     $hash = digest($key);
     foreach ($rooms as $roomId => $room) {
         foreach ($room['members'] as $id => $person) {
-            if (hash_equals($person['secret'], $hash)) return [$roomId, $id];
+            if (!hash_equals($person['secret'],$hash)) continue;
+            if (($person['role'] ?? '') === 'admin' && !jircSignedIn()) fail(403);
+            return [$roomId,$id];
         }
     }
     fail(403);
@@ -107,7 +106,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
     [$roomId, $self] = identity($rooms);
     $room = &$rooms[$roomId];
     if ($action === 'jirc-whois') {
-        if (($room['members'][$self]['role'] ?? '') !== 'admin' || !jircAdmin()) fail(403);
+        if (($room['members'][$self]['role'] ?? '') !== 'admin' || !jircSignedIn()) fail(403);
         $target = $body['target'] ?? '';
         $person = is_string($target) ? ($room['members'][$target] ?? []) : [];
         if (($person['lastSeen'] ?? 0) <= $now-PRESENCE_MS || !isset($person['address'])) fail(404);
@@ -211,12 +210,10 @@ $action = $_GET['action'] ?? '';
 if (!is_string($action)) respond(400, ['error'=>'Richiesta non valida']);
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if ($action === 'status') respond(200, ['service'=>'apparecchio','internet'=>true,'translation'=>false]);
+    if ($action === 'jirc-login') jircLoginPage();
     if ($action === 'jirc' || $action === 'jirc-operator') {
         $operator = $action === 'jirc-operator';
-        if ($operator && !jircAdmin()) {
-            header('WWW-Authenticate: Basic realm="J-IRC Operator", charset="UTF-8"');
-            respond(401,['error'=>'Accesso riservato']);
-        }
+        if ($operator && !jircSignedIn()) jircLoginPage();
         require __DIR__ . '/jirc-lobby.php';
         exit;
     }
@@ -225,7 +222,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $adminRoom = $_GET['operatore'] ?? null;
         $title = 'Stanza AppArecchio';
         $valid = false;
-        if ($adminRoom !== null && (!is_string($adminRoom) || !preg_match('/^[a-f0-9]{64}$/D',$adminRoom) || !jircAdmin())) {
+        if ($adminRoom !== null && (!is_string($adminRoom) || !preg_match('/^[a-f0-9]{64}$/D',$adminRoom) || !jircSignedIn())) {
             respond(403,['error'=>'Accesso riservato']);
         }
         if (validToken($invite) || $adminRoom !== null) {
@@ -245,15 +242,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-history'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-history','jirc-login','jirc-logout'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
-if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircAdmin()) respond(403,['error'=>'Accesso riservato']);
+if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
 try {
     $raw = file_get_contents('php://input', false, null, 0, MAX_BYTES+1);
     if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
     $data = json_decode($raw,true);
     if (!is_array($data)) fail(400);
+    if ($action === 'jirc-login') respond(200,jircLogin($data));
+    if ($action === 'jirc-logout') respond(200,jircLogout());
     $directory = __DIR__ . '/.apparecchio';
     if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) fail(503);
     umask(0077);

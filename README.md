@@ -2,11 +2,11 @@
 
 ## Versioni e manuale
 
-**J.1.28 · Beta** · [Scarica l’APK beta](https://github.com/ShiduLab/AppArecchio/raw/J.1.28/downloads/AppArecchio-J.1.28.apk) · [Versione su GitHub](https://github.com/ShiduLab/AppArecchio/tree/J.1.28) · [Sorgenti e compilazione](beta/J.1.28) · [Schermata interattiva](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa)
+**J.1.RC** · [Scarica l’APK](https://github.com/ShiduLab/AppArecchio/raw/J.1.RC/downloads/AppArecchio-J.1.RC.apk) · [Versione su GitHub](https://github.com/ShiduLab/AppArecchio/tree/J.1.RC) · [Sorgenti e compilazione](release/J.1.RC) · [Schermata interattiva](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa)
 
 **J.1.12 · Stabile** · [Scarica l’APK](downloads/AppArecchio-J.1.12.apk) · [Pagina di AppArecchio su ShiduLab](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html)
 
-### Novità della J.1.28
+### Novità della J.1.RC
 
 In **Comunica**, **Stanze J IRC** apre la creazione e l’accesso nel browser. Il creatore può usare Kick e Ban dal menu sul partecipante. Il pannello J IRC Operator richiede credenziali configurate sul server. [Sorgenti del servizio e pubblicazione](servizio-jirc/Pubblicazione.md).
 
@@ -53,7 +53,7 @@ I sorgenti Java si trovano in `src`, le risorse Android in `res`. Per compilare 
 
 Lo script compila il progetto e genera un APK firmato con una chiave locale. Per aggiornare una build già installata occorre la stessa chiave. Conserva la chiave generata fuori dal controllo versione.
 
-## Schermata e comandi della beta
+## Schermata e comandi della J.1.RC
 
 [Apri la schermata completa con il reparto voce](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa).
 

@@ -134,8 +134,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     const url = new URL(endpoint);
     url.searchParams.set('action', action);
     const headers = {'Content-Type':'application/json','X-JIRC':'1'};
-    if (key && action !== 'jirc-whois') headers.Authorization = 'Bearer ' + key;
-    if (action === 'jirc-whois') headers['X-JIRC-Member'] = key;
+    if (key) headers.Authorization = 'Bearer ' + key;
     const result = await fetch(url, {method:'POST', headers, body:JSON.stringify(data),
       cache:'no-store', credentials:'same-origin', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(8000)});
     if (!result.ok) throw new Error(String(result.status));

@@ -20,6 +20,7 @@ li{margin:.45rem 0}label{display:block}
 </style></head><body><main>
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
+<p><button id="operatorLogout" type="button">Esci dalla regia</button></p>
 <h2>/server</h2><ul id="rooms"></ul>
 <section aria-labelledby="historyTitle">
 <h2 id="historyTitle" tabindex="-1">Storico stanze</h2>
@@ -43,7 +44,7 @@ li{margin:.45rem 0}label{display:block}
 <label for="link">Link della stanza</label><input id="link" readonly>
 <div><button id="copy" type="button">Copia link</button> <button id="share" type="button" hidden>Condividi</button> <a id="open">Apri stanza</a></div>
 </section>
-<a href="?action=jirc-operator">J-IRC Operator</a>
+<a href="?action=jirc-login">J-IRC Operator</a>
 <?php endif; ?>
 <p id="status" role="status"></p></main>
 <script nonce="<?=$nonce?>">
@@ -61,6 +62,14 @@ function roomUrl(parameter, value) {
   return url.href;
 }
 <?php if ($operator): ?>
+get('operatorLogout').addEventListener('click',async () => {
+  try {
+    await post('jirc-logout',{});
+    location.replace('?action=jirc-login');
+  } catch {
+    statusOutput.textContent = 'Uscita non riuscita. Riprova.';
+  }
+});
 let signature;
 const historyTitle = get('historyTitle'), historyStatus = get('historyStatus');
 const historyRows = get('historyRows'), previous = get('historyPrevious'), nextPage = get('historyNext');
