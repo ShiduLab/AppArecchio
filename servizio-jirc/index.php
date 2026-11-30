@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/jirc.php';
+require __DIR__ . '/jirc-history.php';
 
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 const MAX_BYTES = 2600000;
@@ -227,9 +228,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             respond(403,['error'=>'Accesso riservato']);
         }
         if (validToken($invite) || $adminRoom !== null) {
-            $store = __DIR__ . '/.apparecchio/rooms.php';
-            $raw = is_file($store) ? file_get_contents($store) : false;
-            $rooms = is_string($raw) ? json_decode(substr($raw, strlen(GUARD)), true) : null;
+            try {
+                $rooms = historyStoredRooms();
+            } catch (Throwable $error) {
+                respond(503,['error'=>'Stanze temporaneamente non disponibili']);
+            }
             $record = $rooms[$adminRoom ?? digest($invite)] ?? [];
             $valid = ($record['expires'] ?? 0) > (int)floor(microtime(true)*1000);
             $title = $record['title'] ?? $title;
@@ -241,10 +244,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-history'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
-if (in_array($action,['jirc-list','jirc-admin-join'],true) && !jircAdmin()) respond(403,['error'=>'Accesso riservato']);
+if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircAdmin()) respond(403,['error'=>'Accesso riservato']);
 try {
     $raw = file_get_contents('php://input', false, null, 0, MAX_BYTES+1);
     if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
@@ -256,11 +259,14 @@ try {
     $lock = fopen($directory . '/rooms.lock.php','c+');
     if (!$lock || !flock($lock, LOCK_EX)) fail(503);
     try {
-        $file = $directory . '/rooms.php';
-        $before = is_file($file) ? file_get_contents($file) : null;
-        $rooms = $before === null ? [] : json_decode(substr($before,strlen(GUARD)),true,512,JSON_THROW_ON_ERROR);
-        if (!is_array($rooms)) fail(503);
+        $db = historyDb(true);
+        historyInit($db);
+        $db->beginTransaction();
+        $seed = !$db->query('SELECT 1 FROM relay WHERE id=1')->fetchColumn();
+        $before = historyStoredRooms($db);
+        $rooms = $before;
         $now=(int)floor(microtime(true)*1000);
+        if ($seed) historySync($db,$before,$before,'',[],[],$now,true);
         foreach ($rooms as $id => &$room) {
             if ($room['expires'] < $now) {unset($rooms[$id]);continue;}
             $room['events'] = array_values(array_filter($room['events'],static fn($e)=>$e['time'] > $now-7*DAY_MS));
@@ -269,13 +275,14 @@ try {
             $room['grants'] = array_filter($room['grants'], static fn($until)=>$until>$now);
         }
         unset($room);
-        $result = apply($rooms,$action,$data,$now);
-        $encoded = GUARD . json_encode($rooms,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-        if ($encoded !== $before) {
+        $result = $action === 'jirc-history' ? historyOutput($db,$data,$now) : apply($rooms,$action,$data,$now);
+        if ($seed || $rooms !== $before) {
+            historySync($db,$before,$rooms,$action,$data,$result,$now,false);
+            $encoded = json_encode($rooms,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
             if (strlen($encoded)>24*1024*1024) fail(429);
-            $temp=$directory.'/stage.php';
-            if (file_put_contents($temp,$encoded)!==strlen($encoded) || !rename($temp,$file)) fail(503);
+            historyQuery($db,'INSERT INTO relay VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',[$encoded]);
         }
+        $db->commit();
     } finally {flock($lock,LOCK_UN);fclose($lock);}
     respond(200,$result);
 } catch (Throwable $e) {

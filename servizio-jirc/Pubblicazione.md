@@ -20,3 +20,9 @@ Il pacchetto estende il servizio PHP esistente AppArecchio Connect. La pagina de
 5. Controllare da Android l’apertura delle stanze nel browser predefinito.
 
 Il Ban agisce sull’indirizzo visto dal server e sul cookie del browser. Su una rete condivisa può bloccare altri ospiti con lo stesso indirizzo. Cambiare sia rete sia profilo del browser può aggirare il blocco. Il nome e la presenza sono mostrati ai partecipanti. L’indirizzo Who-is è riservato a jircOp. Le stanze e i ban seguono la scadenza a 30 giorni del relay.
+
+## Storico delle stanze
+
+La regia mostra lo storico in sola lettura. Conserva il testo di chat comuni e private, le presenze e gli IP osservati, oltre alle azioni di moderazione successive all’attivazione. Le registrazioni non scadono quando la stanza si chiude o scade. Il passaggio alla nuova versione recupera le voci ancora disponibili nel vecchio archivio.
+
+Il server richiede PDO SQLite. Per un aggiornamento caricare jirc-history.php prima di index.php e jirc-lobby.php. L’archivio e lo stato corrente sono nello stesso database privato .apparecchio/history.sqlite. Includere il database nelle copie di sicurezza riservate. Il file rooms.php della versione precedente resta disponibile come copia preesistente.

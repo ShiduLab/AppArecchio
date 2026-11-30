@@ -14,10 +14,26 @@ main{width:min(42rem,calc(100% - 2rem));margin:3rem auto}
 form,section{background:#192527;border:1px solid #536961;padding:1rem;border-radius:.6rem;margin:1rem 0}
 input,button{font:inherit;padding:.55rem;margin:.3rem 0;max-width:100%}a{color:#9aefc3}
 li{margin:.45rem 0}label{display:block}
+#historyRows p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2rem 0 .8rem}
+#historyRows small{color:#b9cfc4}#historyRows li{margin:.7rem 0}
+#historyNav{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 </style></head><body><main>
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
 <h2>/server</h2><ul id="rooms"></ul>
+<section aria-labelledby="historyTitle">
+<h2 id="historyTitle" tabindex="-1">Storico stanze</h2>
+<nav id="historyNav" aria-label="Storico">
+<button id="historyBack" type="button" hidden>Tutte le stanze</button>
+<button id="historyMessages" type="button" hidden>Messaggi</button>
+<button id="historySessions" type="button" hidden>Presenze e IP</button>
+<button id="historyModeration" type="button" hidden>Moderazione</button>
+</nav>
+<p id="historyStatus" role="status"></p>
+<ol id="historyRows"></ol>
+<button id="historyPrevious" type="button" hidden>Pagina precedente</button>
+<button id="historyNext" type="button" hidden>Pagina successiva</button>
+</section>
 <?php else: ?>
 <form id="create">
 <label for="title">Nome della stanza</label>
@@ -46,6 +62,94 @@ function roomUrl(parameter, value) {
 }
 <?php if ($operator): ?>
 let signature;
+const historyTitle = get('historyTitle'), historyStatus = get('historyStatus');
+const historyRows = get('historyRows'), previous = get('historyPrevious'), nextPage = get('historyNext');
+const views = {messages:get('historyMessages'),sessions:get('historySessions'),moderation:get('historyModeration')};
+let archivePage = 0, archiveRoom = null, archiveView = 'messages', requestNumber = 0;
+const dateFormat = new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'medium'});
+const date = value => value ? dateFormat.format(new Date(Number(value))) : 'orario non disponibile';
+function duration(start,end) {
+  if (!start || !end) return '';
+  const seconds = Math.max(0,Math.floor((end-start)/1000));
+  return ' · ' + Math.floor(seconds/3600) + ' h ' + Math.floor(seconds/60)%60 + ' min ' + seconds%60 + ' s';
+}
+function openArchive(id) {
+  archiveRoom = id;
+  archiveView = 'messages';
+  archivePage = 0;
+  loadArchive(true);
+}
+function article(label,body) {
+  const item = document.createElement('li');
+  const caption = document.createElement('small');
+  caption.textContent = label;
+  const content = document.createElement('p');
+  content.textContent = body;
+  item.append(caption, content);
+  return item;
+}
+function archiveLink(room) {
+  const link = document.createElement('a');
+  const url = new URL(location.href);
+  url.searchParams.set('archivio',room.id);
+  link.href = url.href;
+  link.textContent = room.title;
+  link.addEventListener('click',event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openArchive(room.id);
+  });
+  return link;
+}
+function archiveRow(row) {
+  if (!archiveRoom) {
+    const item = document.createElement('li');
+    item.append(archiveLink(row),' · ' + row.participants + ' partecipanti · ' + row.messages +
+      ' messaggi · Apertura ' + date(row.opened) + ' · Ultima attività ' + date(row.touched));
+    return item;
+  }
+  if (archiveView === 'sessions') {
+    const label = row.name + ' · Ingresso ' + date(row.started) + ' · ' +
+      (row.online ? 'Online' : 'Uscita ' + date(row.ended || row.last_seen)) +
+      duration(row.started,row.ended || row.last_seen);
+    return article(label,row.addresses.map(a => a.ip + ' · ' + date(a.first_seen) + ' → ' + date(a.last_seen)).join('\n'));
+  }
+  if (archiveView === 'moderation') return article(date(row.stamp),row.actor + ' · ' + row.action + ' · ' + row.target);
+  return article(date(row.stamp) + ' · ' + row.sender + ' → ' + (row.private ? row.recipient + ' (privato)' : row.recipient),row.message);
+}
+async function loadArchive(focus = false) {
+  const requested = ++requestNumber;
+  previous.disabled = nextPage.disabled = true;
+  try {
+    const result = await post('jirc-history',{id:archiveRoom,view:archiveView,offset:archivePage*50});
+    if (requestNumber !== requested) return;
+    historyTitle.textContent = result.room ? 'Storico · ' + result.room.title : 'Storico stanze';
+    get('historyBack').hidden = !archiveRoom;
+    for (const [name,button] of Object.entries(views)) {
+      button.hidden = !archiveRoom;
+      button.setAttribute('aria-pressed',String(name === archiveView));
+    }
+    historyRows.replaceChildren(...result.rows.map(archiveRow));
+    historyRows.start = archivePage*50+1;
+    previous.hidden = archivePage === 0;
+    nextPage.hidden = !result.more;
+    historyStatus.textContent = result.rows.length ? '' : 'Nessuna voce registrata.';
+    if (focus) historyTitle.focus();
+  } catch {
+    if (requestNumber === requested) historyStatus.textContent = 'Storico temporaneamente non disponibile.';
+  } finally {
+    if (requestNumber === requested) previous.disabled = nextPage.disabled = false;
+  }
+}
+get('historyBack').addEventListener('click',() => openArchive(null));
+for (const [name,button] of Object.entries(views)) button.addEventListener('click',() => {
+  archiveView = name;
+  archivePage = 0;
+  loadArchive();
+});
+previous.addEventListener('click',() => {archivePage--;loadArchive();});
+nextPage.addEventListener('click',() => {archivePage++;loadArchive();});
+openArchive(new URL(location.href).searchParams.get('archivio'));
 async function refresh() {
   try {
     const {rooms} = await post('jirc-list',{});
@@ -55,8 +159,8 @@ async function refresh() {
         const row = document.createElement('li');
         const link = document.createElement('a');
         link.href = roomUrl('operatore',room.id);
-        link.textContent = room.title;
-        row.append(link, ' · ' + room.people.length + ' online');
+        link.textContent = 'Entra';
+        row.append(archiveLink(room), ' · ' + room.people.length + ' online · ',link);
         if (room.people.length) row.append(' · ' + room.people.map(person =>
           (person.role === 'member' ? '' : '@') + person.name).join(', '));
         return row;
