@@ -33,6 +33,28 @@ function jircAdmin(): bool {
         && hash_equals($config['user'],$user);
 }
 
+function jircPresent(array $person, int $now): bool {
+    return !empty($person['web']) || ($person['lastSeen'] ?? 0) > $now-PRESENCE_MS;
+}
+
+function jircResume(array &$room, int $now): array {
+    $browser = jircBrowser();
+    if ($browser === '' || isset($room['resumeBlocked'][$browser])) fail(404);
+    $address = jircIp();
+    $ip = digest($address);
+    if (isset($room['bannedBrowser'][$browser]) ||
+        (($room['creator'] ?? null) !== $browser && isset($room['bannedIp'][$ip]))) fail(451);
+    foreach (array_reverse($room['members'],true) as $id=>$person) {
+        if (($person['browser'] ?? null) !== $browser || ($person['role'] ?? '') === 'admin') continue;
+        $key = substr(hash_hmac('sha256','jirc-web:' . $id,$_COOKIE['jirc_browser']),0,48);
+        $room['members'][$id] = array_replace($person,[
+            'web'=>true,'webSecret'=>digest($key),'lastSeen'=>$now,'ip'=>$ip,'address'=>$address
+        ]);
+        return ['key'=>$key];
+    }
+    fail(404);
+}
+
 function jircLabel(mixed $value): string {
     $value = is_string($value) ? trim($value) : '';
     if (!preg_match('/^[^\p{C}@]{1,50}$/uD',$value)) fail(400);
@@ -67,7 +89,7 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false): arr
             $room['members'][$id]['lastSeen'] = $now;
             return ['id'=>$id,'key'=>$key];
         }
-        if (($person['lastSeen'] ?? 0) > $now-PRESENCE_MS && strcasecmp($person['name'],$name) === 0) fail(409);
+        if (jircPresent($person,$now) && strcasecmp($person['name'],$name) === 0) fail(409);
     }
     if (!$admin && ($room['creator'] ?? null) === $browser && ($room['operator'] ?? null) === null) $role = 'operator';
     $result = member($room,$name,$now);
@@ -116,7 +138,10 @@ function jircModerate(array &$room, string $self, array $body): array {
         $blocked = $kind === 'ban'
             && !in_array($candidate['role'] ?? '', ['operator','admin'],true)
             && (($candidate['ip'] ?? null) === $person['ip'] || ($candidate['browser'] ?? null) === $person['browser']);
-        if ($memberId === $id || $blocked) unset($room['members'][$memberId]);
+        if ($memberId === $id || $blocked) {
+            if (!empty($candidate['browser'])) $room['resumeBlocked'][$candidate['browser']] = true;
+            unset($room['members'][$memberId]);
+        }
     }
     if (($room['operator'] ?? null) === $id) {
         $room['operator'] = null;
@@ -128,7 +153,7 @@ function jircModerate(array &$room, string $self, array $body): array {
 function jircList(array $rooms,int $now): array {
     $result = [];
     foreach ($rooms as $id => $room) {
-        $people = array_values(array_filter($room['members'],static fn($p)=>($p['lastSeen'] ?? 0)>$now-PRESENCE_MS));
+        $people = array_values(array_filter($room['members'],static fn($p)=>jircPresent($p,$now)));
         if (!$people && !isset($room['title'])) continue;
         $result[] = [
             'id'=>$id,'title'=>$room['title'] ?? 'Stanza AppArecchio',

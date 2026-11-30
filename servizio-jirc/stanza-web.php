@@ -50,7 +50,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
 <body>
 <main>
 <header class="room-header"><h1><?= htmlspecialchars($title ?? "Stanza AppArecchio",ENT_QUOTES,"UTF-8") ?></h1>
-<?php if ($valid): ?><button id="shareRoom" type="button">Invita</button><?php endif; ?>
+<?php if ($valid): ?><div><button id="shareRoom" type="button">Invita</button> <button id="leaveRoom" type="button" hidden>Esci dalla stanza</button></div><?php endif; ?>
 </header>
 <?php if (!$valid): ?>
 <p>Questo invito è scaduto o non è valido. Chiedi un nuovo invito a chi ha aperto la stanza.</p>
@@ -126,7 +126,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   const endpoint = new URL('index.php', location.href);
   const storageKey = 'apparecchio-browser-room:' + (adminRoom || invite);
   const clock = new Intl.DateTimeFormat('it-IT', {hour:'2-digit', minute:'2-digit'});
-  let key, self, cursor = 0, timer, polling = false, failed = false;
+  let key, self, cursor = 0, timer, polling = false, failed = false, leaving = false, resuming = false;
   let active = 'all', names = new Map(), memberSignature = '', sending = false;
   let online = null, presenceSequence = 0;
 
@@ -317,10 +317,11 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
   async function refresh() {
     clearTimeout(timer);
-    if (!key || polling) return;
+    if (!key || polling || leaving) return;
     polling = true;
     try {
       const data = await send('inbox', {after:cursor, includeSentText:true});
+      if (!key || leaving) return;
       self = data.self;
       invite ||= data.invite;
       get('shareRoom').hidden = !invite;
@@ -335,12 +336,9 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       if (failed || status.textContent === 'Connessione in corso…') status.textContent = 'Connesso alla stanza.';
       failed = false;
     } catch (error) {
+      if (!key || leaving) return;
       if (error.message === '403' || error.message === '451') {
-        try { sessionStorage.removeItem(storageKey); } catch {}
-        key = null;
-        room.hidden = true;
-        join.hidden = Boolean(adminRoom);
-        status.textContent = 'Sessione terminata.';
+        closeRoom(error.message === '451' ? 'Accesso bloccato in questa stanza.' : 'Sessione terminata.');
       } else {
         failed = true;
         status.textContent = 'Connessione interrotta. Riprovo a collegarmi.';
@@ -350,6 +348,44 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       if (key) timer = setTimeout(refresh, 1800);
     }
   }
+  function storeKey() {
+    try { sessionStorage.setItem(storageKey,JSON.stringify({invite,key})); } catch {}
+  }
+  function closeRoom(message) {
+    try { sessionStorage.removeItem(storageKey); } catch {}
+    clearTimeout(timer);
+    key = null;
+    room.hidden = true;
+    get('leaveRoom').hidden = true;
+    join.hidden = Boolean(adminRoom);
+    status.textContent = message;
+  }
+  async function restoreRoom() {
+    if (key || resuming) return;
+    resuming = true;
+    try {
+      key = (await send('jirc-resume',{invite})).key;
+      storeKey();
+      status.textContent = 'Connessione in corso…';
+      openRoom();
+    } catch (error) {
+      if (error.message === '451') status.textContent = 'Accesso bloccato in questa stanza.';
+    } finally {resuming = false;}
+  }
+  get('leaveRoom').addEventListener('click',async () => {
+    if (!key || leaving) return;
+    leaving = true;
+    try {
+      await send('jirc-leave',{});
+      closeRoom('Sei uscito dalla stanza.');
+      if (adminRoom) location.assign('?action=jirc-operator');
+    } catch {
+      status.textContent = 'Uscita non riuscita. Riprova.';
+    } finally {
+      leaving = false;
+      if (key) refresh();
+    }
+  });
   function openRoom() {
     cursor = 0;
     history.clear(); drafts.clear(); unread.clear();
@@ -358,12 +394,15 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     previous.hidden = true;
     join.hidden = true;
     room.hidden = false;
+    get('leaveRoom').hidden = false;
     select('all');
     refresh();
   }
   common.addEventListener('click', () => select('all'));
   previous.addEventListener('click', () => select('previous'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  window.addEventListener('pageshow', refresh);
+  window.addEventListener('online', refresh);
   message.addEventListener('input', () => {
     drafts.set(active, {text:message.value});
   });
@@ -376,13 +415,14 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   join.addEventListener('submit', async event => {
     event.preventDefault();
     const name = get('nickname').value.trim();
+    if (resuming) return;
     if (!name) { get('nickname').focus(); return; }
     const button = join.querySelector('button');
     button.disabled = true;
     status.textContent = 'Connessione in corso…';
     try {
       key = (await send('join',{invite,name})).key;
-      try { sessionStorage.setItem(storageKey,JSON.stringify({invite,key})); } catch {}
+      storeKey();
       openRoom();
     } catch (error) {
       status.textContent = error.message === '403' ? 'Invito scaduto o non valido.' : error.message === '451' ? 'Accesso bloccato in questa stanza.' : error.message === '409' ? 'Nickname già in uso.' : 'Accesso non riuscito. Riprova.';
@@ -431,6 +471,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       openRoom();
     }
   } catch {}
+  if (!key) restoreRoom();
 })();
 </script>
 <?php endif;?>

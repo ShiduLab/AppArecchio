@@ -94,7 +94,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
             $last = max($last,$seen);
             if (!$seed && $person === $prior && isset($current['members'][$member])) continue;
             $session = historyQuery($db,'SELECT id,last_seen FROM archive_sessions WHERE room=? AND member=? AND ended IS NULL ORDER BY id DESC LIMIT 1',[$id,$member])->fetch(PDO::FETCH_ASSOC);
-            if ($session && $seen - (int)$session['last_seen'] > PRESENCE_MS) {
+            if ($session && empty($prior['web']) && $seen - (int)$session['last_seen'] > PRESENCE_MS) {
                 historyQuery($db,'UPDATE archive_sessions SET ended=last_seen WHERE id=?',[$session['id']]);
                 $session = false;
             }
@@ -113,7 +113,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
                     [$session['id'],$person['address'],$seen,$seen]);
             }
             if (!isset($current['members'][$member])) {
-                $ended = $action === 'jirc-moderate' ? $now : $seen;
+                $ended = in_array($action,['jirc-moderate','jirc-leave'],true) ? $now : $seen;
                 historyQuery($db,'UPDATE archive_sessions SET ended=? WHERE id=?',[$ended,$session['id']]);
             }
         }
@@ -122,7 +122,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
     }
 }
 
-function historyOutput(PDO $db,array $body,int $now): array {
+function historyOutput(PDO $db,array $body,int $now,?array $liveRooms = null): array {
     $id = $body['id'] ?? null;
     $offset = max(0,min(100000000,(int)($body['offset'] ?? 0)));
     $scan = 51;
@@ -140,10 +140,13 @@ function historyOutput(PDO $db,array $body,int $now): array {
     if ($view === 'messages') {
         $rows = historyQuery($db,"SELECT stamp,sender,recipient,private,message FROM archive_messages WHERE room=? ORDER BY id LIMIT $scan OFFSET $offset",[$id])->fetchAll(PDO::FETCH_ASSOC);
     } elseif ($view === 'sessions') {
-        $rows = historyQuery($db,"SELECT name,role,started,last_seen,ended,id FROM archive_sessions WHERE room=? ORDER BY id DESC LIMIT $scan OFFSET $offset",[$id])->fetchAll(PDO::FETCH_ASSOC);
+        $liveRooms ??= historyStoredRooms($db);
+        $rows = historyQuery($db,"SELECT name,role,started,last_seen,ended,id,member FROM archive_sessions WHERE room=? ORDER BY id DESC LIMIT $scan OFFSET $offset",[$id])->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$row) {
             $row['addresses'] = historyQuery($db,'SELECT ip,first_seen,last_seen FROM archive_addresses WHERE session=? ORDER BY first_seen',[$row['id']])->fetchAll(PDO::FETCH_ASSOC);
-            $row['online'] = $row['ended'] === null && $row['last_seen'] > $now-PRESENCE_MS;
+            $person = $liveRooms[$id]['members'][$row['member']] ?? null;
+            $row['online'] = $row['ended'] === null && $person !== null && jircPresent($person,$now);
+            unset($row['member']);
         }
         unset($row);
     } elseif ($view === 'moderation') {
