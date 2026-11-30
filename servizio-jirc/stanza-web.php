@@ -6,13 +6,14 @@ header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
 ?><!doctype html>
 <html lang="it">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stanza AppArecchio · ShiduLab</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
 <style nonce="<?=$nonce?>">
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#d4e9e7;--panel:#172326;--line:#35565a;--accent:#8ae5e6}
 *{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,78rem);margin:clamp(.65rem,3vh,2rem) auto}
