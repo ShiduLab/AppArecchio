@@ -18,6 +18,8 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' h
 *{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,78rem);margin:clamp(.65rem,3vh,2rem) auto}
 h1,h2{line-height:1.2;color:var(--accent);margin:0}h1{font-size:clamp(1.5rem,4vw,2.2rem)}h2{font-size:1.06rem}
 .room-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem}#shareRoom{white-space:nowrap}#manualShare{width:min(92vw,32rem);background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:.65rem;padding:1rem}#manualShare::backdrop{background:#081012b8}#manualShare p{margin:.4rem 0}#manualShare button{margin-top:.7rem}aside{padding-bottom:3.5rem}
+#moderation{position:fixed;inset:auto;margin:0;width:min(13rem,calc(100vw - 1rem));max-height:calc(100dvh - 1rem);overflow:auto;padding:.4rem;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:.45rem;box-shadow:0 .4rem 1.2rem #0008}
+#moderation::backdrop{background:transparent}
 #status{margin:.5rem 0 1rem;min-height:1.5rem;color:#a9c7c5;overflow-wrap:anywhere}
 #join{max-width:31rem;padding:1rem;border:1px solid var(--line);border-radius:.65rem;background:var(--panel)}
 #join label{display:block;margin-bottom:.4rem}.row{display:flex;gap:.55rem;align-items:stretch}
@@ -154,7 +156,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
   const moderation = get('moderation');
   let target;
-  function moderate(person, role) {
+  function moderate(person, role, x, y) {
     const ownRow = person.id === self;
     moderation.querySelector('[value="kick"]').hidden = ownRow;
     moderation.querySelector('[value="ban"]').hidden = ownRow;
@@ -162,8 +164,23 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     target = person;
     moderation.returnValue = 'cancel';
     get('moderationTitle').textContent = person.name;
+    moderation.style.left = '0px';
+    moderation.style.top = '0px';
     moderation.showModal();
+    const {width,height} = moderation.getBoundingClientRect();
+    const viewport = document.documentElement;
+    const margin = 8;
+    const left = x + width + margin > viewport.clientWidth ? x - width : x;
+    const top = y + height + margin > viewport.clientHeight ? y - height : y;
+    moderation.style.left = Math.max(margin,Math.min(left,viewport.clientWidth-width-margin)) + 'px';
+    moderation.style.top = Math.max(margin,Math.min(top,viewport.clientHeight-height-margin)) + 'px';
   }
+  moderation.addEventListener('click', event => {
+    if (event.target !== moderation) return;
+    const bounds = moderation.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) moderation.close('cancel');
+  });
   moderation.addEventListener('close', async () => {
     const kind = moderation.returnValue;
     if (kind !== 'kick' && kind !== 'ban' && kind !== 'whois') return;
@@ -218,16 +235,22 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       const canOpenMenu = ownRow ? role === 'admin' :
         person.role !== 'admin' && (role === 'admin' || (role === 'operator' && person.role !== 'operator'));
       if (canOpenMenu) {
+        if (ownRow) row.tabIndex = 0;
         row.addEventListener('contextmenu', event => {
           event.preventDefault();
-          moderate(person, role);
+          if (event.clientX || event.clientY) {
+            moderate(person,role,event.clientX,event.clientY);
+          } else {
+            const {left,bottom} = row.getBoundingClientRect();
+            moderate(person,role,left,bottom);
+          }
         });
-        const menu = document.createElement('button');
-        menu.type = 'button';
-        menu.textContent = '⋯';
-        menu.setAttribute('aria-label', ownRow ? 'Who-is per ' + person.name : 'Modera ' + person.name);
-        menu.addEventListener('click', () => moderate(person, role));
-        row.append(menu);
+        row.addEventListener('keydown', event => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+          event.preventDefault();
+          const {left,bottom} = row.getBoundingClientRect();
+          moderate(person,role,left,bottom);
+        });
       }
       return row;
     }));
