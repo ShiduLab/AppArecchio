@@ -2,11 +2,13 @@
 
 ## Versioni e manuale
 
-**J.1.27 · Beta** · [Scarica l’APK beta](https://github.com/ShiduLab/AppArecchio/raw/J.1.27/downloads/AppArecchio-J.1.27.apk) · [Versione su GitHub](https://github.com/ShiduLab/AppArecchio/tree/J.1.27) · [Sorgenti e compilazione](beta/J.1.27) · [Schermata interattiva](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa)
+**J.1.28 · Beta** · [Scarica l’APK beta](https://github.com/ShiduLab/AppArecchio/raw/J.1.28/downloads/AppArecchio-J.1.28.apk) · [Versione su GitHub](https://github.com/ShiduLab/AppArecchio/tree/J.1.28) · [Sorgenti e compilazione](beta/J.1.28) · [Schermata interattiva](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa)
 
 **J.1.12 · Stabile** · [Scarica l’APK](downloads/AppArecchio-J.1.12.apk) · [Pagina di AppArecchio su ShiduLab](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html)
 
-### Novità della J.1.27
+### Novità della J.1.28
+
+In **Comunica**, **Stanze J IRC** apre la creazione e l’accesso nel browser. Il creatore può usare Kick e Ban dal menu sul partecipante. Il pannello J IRC Operator richiede credenziali configurate sul server. [Sorgenti del servizio e pubblicazione](servizio-jirc/Pubblicazione.md).
 
 Sotto **Guadagno**, il cursore **Boost volume** aggiunge fino a +24 dB. Gli inviti aprono il browser predefinito. Sotto **Guadagno**, il cursore **Boost volume** aggiunge fino a +24 dB. Gli inviti aprono il browser predefinito. In **Comunica** puoi creare una nuova stanza Internet anche quando ne hai già una aperta. Il link e lo stato della connessione compaiono sotto i comandi. Nel browser la chat comune ha i partecipanti a lato. Seleziona un nome per aprire una conversazione privata.
 

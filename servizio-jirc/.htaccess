@@ -1,0 +1,10 @@
+Options -Indexes
+CGIPassAuth On
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^\.apparecchio(?:/|$) - [F,L]
+    RewriteRule ^audio/transcriptions$ index.php?action=audio/transcriptions [L]
+    RewriteRule ^chat/completions$ index.php?action=chat/completions [L]
+    RewriteRule ^(?:room|join|send|inbox|receipt|status)$ index.php?action=$0 [QSA,L]
+    RewriteRule ^invito$ index.php [QSA,L]
+</IfModule>

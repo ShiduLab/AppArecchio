@@ -1,0 +1,402 @@
+<?php
+declare(strict_types=1);
+if (!isset($valid)) {http_response_code(404);exit;}
+$nonce=base64_encode(random_bytes(18));
+header('Content-Type: text/html; charset=utf-8');
+header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+?><!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stanza AppArecchio · ShiduLab</title>
+<style nonce="<?=$nonce?>">
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#d4e9e7;--panel:#172326;--line:#35565a;--accent:#8ae5e6}
+*{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,78rem);margin:clamp(.65rem,3vh,2rem) auto}
+h1,h2{line-height:1.2;color:var(--accent);margin:0}h1{font-size:clamp(1.5rem,4vw,2.2rem)}h2{font-size:1.06rem}
+.room-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem}#shareRoom{white-space:nowrap}#manualShare{width:min(92vw,32rem);background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:.65rem;padding:1rem}#manualShare::backdrop{background:#081012b8}#manualShare p{margin:.4rem 0}#manualShare button{margin-top:.7rem}aside{padding-bottom:3.5rem}
+#status{margin:.5rem 0 1rem;min-height:1.5rem;color:#a9c7c5;overflow-wrap:anywhere}
+#join{max-width:31rem;padding:1rem;border:1px solid var(--line);border-radius:.65rem;background:var(--panel)}
+#join label{display:block;margin-bottom:.4rem}.row{display:flex;gap:.55rem;align-items:stretch}
+input,textarea,button{font:inherit;border:1px solid #51777b;border-radius:.35rem;padding:.5rem .65rem}
+input,textarea{min-width:0;width:100%;background:#101719;color:inherit}textarea{resize:vertical;min-height:3rem;max-height:8rem}
+button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid #92fafa;outline-offset:3px}[hidden]{display:none!important}
+#room{display:grid;grid-template-columns:minmax(0,1fr) minmax(11rem,16rem);height:clamp(19rem,calc(100dvh - 7rem),52rem);border:1px solid var(--line);border-radius:.65rem;overflow:hidden;background:var(--panel)}
+.chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}
+.bar{padding:.7rem .85rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#feedPane{overflow:auto;overscroll-behavior:contain;padding:.7rem .85rem}
+#empty{margin:.2rem 0;color:#a9c7c5}#feed,#members{list-style:none;margin:0;padding:0}
+#feed li{display:grid;grid-template-columns:3.4rem minmax(5rem,8.5rem) minmax(0,1fr);align-items:baseline;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #23373a;overflow-wrap:anywhere}
+#feed time{color:#9eb9b7;font: .78rem ui-monospace,monospace}#feed strong{color:var(--accent)}#feed span{white-space:pre-wrap}#feed .presence{display:block;color:#a9c7c5;font-style:italic;padding:.25rem 0}
+#messageForm{display:flex;gap:.55rem;padding:.65rem .85rem;border-top:1px solid var(--line);align-items:center}
+aside{min-height:0;overflow:auto;border-inline-start:1px solid var(--line)}
+nav{padding:.6rem}nav h2{margin:.75rem .5rem .35rem}nav button{display:block;width:100%;text-align:start;background:transparent;color:inherit;border-color:transparent;font-weight:600;overflow-wrap:anywhere}
+nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#4c7378;color:var(--accent)}
+@media(max-width:600px){
+  main{width:calc(100% - 1rem)}#room{grid-template-columns:minmax(0,1fr) minmax(6.5rem,28%);height:calc(100dvh - 6.25rem)}
+  .bar,#feedPane,#messageForm{padding:.5rem}nav{padding:.25rem}nav h2{font-size:.82rem;margin-inline:.3rem}nav button{font-size:.84rem;padding:.35rem}
+  #feed li{grid-template-columns:2.8rem minmax(0,1fr);gap:.1rem .3rem}#feed span{grid-column:2}#messageForm button{padding-inline:.45rem}
+}
+</style>
+<script type="module" src="https://www.shidulab.org/panoramio.js?v=1.5"></script>
+</head>
+<body>
+<main>
+<header class="room-header"><h1><?= htmlspecialchars($title ?? "Stanza AppArecchio",ENT_QUOTES,"UTF-8") ?></h1>
+<?php if ($valid): ?><button id="shareRoom" type="button">Invita</button><?php endif; ?>
+</header>
+<?php if (!$valid): ?>
+<p>Questo invito è scaduto o non è valido. Chiedi un nuovo invito a chi ha aperto la stanza.</p>
+<?php else: ?>
+<p id="status" role="status">Scegli il nickname con cui vuoi apparire nella chat.</p>
+<form id="join"<?= isset($adminRoom) ? " hidden" : "" ?>>
+<label for="nickname">Il tuo nickname</label>
+<div class="row"><input id="nickname" name="nickname" autocomplete="nickname" maxlength="50" autofocus required><button>Entra nella stanza</button></div>
+</form>
+<section id="room" hidden aria-label="Stanza">
+<div class="chat">
+<header class="bar"><h2 id="threadTitle">Chat comune</h2></header>
+<div id="feedPane" role="region" aria-labelledby="threadTitle" tabindex="0">
+<p id="empty">Non ci sono ancora messaggi di testo.</p>
+<ul id="feed" role="log" aria-live="polite"></ul>
+</div>
+<form id="messageForm">
+<textarea id="message" rows="1" maxlength="2000" required aria-label="Scrivi nella chat comune" placeholder="Scrivi un messaggio"></textarea>
+<button>Invia</button>
+</form>
+</div>
+<aside>
+<nav aria-label="Conversazioni della stanza">
+<button id="common" type="button" aria-current="true">Chat comune</button>
+<button id="previous" type="button" hidden>Messaggi precedenti</button>
+<h2>Partecipanti</h2>
+<ul id="members"></ul>
+<dialog id="moderation" aria-labelledby="moderationTitle">
+<h2 id="moderationTitle">Moderazione</h2>
+<form method="dialog"><button value="kick">Kick</button> <button value="ban">Ban</button> <button id="whois" value="whois" hidden>Who-is</button> <button value="cancel">Chiudi</button></form>
+</dialog>
+</nav>
+</aside>
+</section>
+<dialog id="manualShare" aria-labelledby="shareLabel"><h2 id="shareLabel">Link della stanza</h2><p>Copia il link e invialo a chi vuoi invitare.</p><input id="shareUrl" type="url" readonly aria-label="Link della stanza"><button id="closeShare" type="button">Chiudi</button></dialog>
+<script nonce="<?=$nonce?>">
+(() => {
+  const params = new URL(location.href).searchParams;
+  let invite = params.get('stanza');
+  const adminRoom = params.get('operatore');
+  const get = id => document.getElementById(id);
+  get('shareRoom').addEventListener('click', async () => {
+    if (!invite) return;
+    const url = new URL('index.php', location.href);
+    url.searchParams.set('stanza', invite);
+    try { await navigator.clipboard.writeText(url.href); } catch {}
+    if (navigator.share) {
+      try {
+        await navigator.share({title:'Stanza AppArecchio', url:url.href});
+        return;
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+      }
+    }
+    const dialog = get('manualShare'), input = get('shareUrl');
+    get('shareLabel').textContent = 'Link della stanza';
+    input.value = url.href;
+    dialog.showModal();
+    input.select();
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url.href);
+        if (dialog.open) get('shareLabel').textContent = 'Link della stanza copiato';
+      }
+    } catch {}
+  });
+  get('closeShare').addEventListener('click', () => get('manualShare').close());
+  const join = get('join'), room = get('room'), status = get('status');
+  const form = get('messageForm'), message = get('message'), feed = get('feed');
+  const feedPane = get('feedPane'), empty = get('empty'), members = get('members');
+  const common = get('common'), previous = get('previous');
+  const history = new Map(), drafts = new Map(), unread = new Map(), buttons = new Map();
+  const endpoint = new URL('index.php', location.href);
+  const storageKey = 'apparecchio-browser-room:' + (adminRoom || invite);
+  const clock = new Intl.DateTimeFormat('it-IT', {hour:'2-digit', minute:'2-digit'});
+  let key, self, cursor = 0, timer, polling = false, failed = false;
+  let active = 'all', names = new Map(), memberSignature = '', sending = false;
+  let online = null, presenceSequence = 0;
+
+  async function send(action, data) {
+    const url = new URL(endpoint);
+    url.searchParams.set('action', action);
+    const headers = {'Content-Type':'application/json','X-JIRC':'1'};
+    if (key && action !== 'jirc-whois') headers.Authorization = 'Bearer ' + key;
+    if (action === 'jirc-whois') headers['X-JIRC-Member'] = key;
+    const result = await fetch(url, {method:'POST', headers, body:JSON.stringify(data),
+      cache:'no-store', credentials:'same-origin', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(8000)});
+    if (!result.ok) throw new Error(String(result.status));
+    return result.json();
+  }
+
+  function threadName(id) {
+    if (id === 'all') return 'Chat comune';
+    if (id === 'previous') return 'Messaggi precedenti';
+    return names.get(id) || 'Partecipante';
+  }
+  function updateButtons() {
+    for (const [id, button] of [['all', common], ['previous', previous], ...buttons]) {
+      const count = unread.get(id) || 0;
+      const label = threadName(id) + (count ? ' (' + count + ')' : '');
+      if (button.textContent !== label) button.textContent = label;
+      button.setAttribute('aria-current', String(id === active));
+    }
+  }
+  const moderation = get('moderation');
+  let target;
+  function moderate(person, role) {
+    get('whois').hidden = role !== 'admin';
+    target = person;
+    moderation.returnValue = 'cancel';
+    get('moderationTitle').textContent = person.name;
+    moderation.showModal();
+  }
+  moderation.addEventListener('close', async () => {
+    const kind = moderation.returnValue;
+    if (kind !== 'kick' && kind !== 'ban' && kind !== 'whois') return;
+    try {
+      if (kind === 'whois') {
+        const result = await send('jirc-whois',{target:target.id});
+        status.textContent = result.name + ' · IP ' + result.ip;
+        return;
+      }
+      await send('jirc-moderate',{target:target.id,kind});
+      status.textContent = kind === 'ban' ? 'Ban applicato.' : 'Partecipante espulso.';
+      refresh();
+    } catch {
+      status.textContent = 'Moderazione non riuscita.';
+    }
+  });
+  function participantName(person) {
+    return person.role === 'admin' || person.role === 'operator' ? '@' + person.name : person.name;
+  }
+  function updateMembers(people) {
+    const signature = JSON.stringify(people);
+    if (signature === memberSignature) return;
+    memberSignature = signature;
+    const visible = new Map(people.filter(person => person.online !== false && person.id !== self).map(person => [person.id, person.name]));
+    if (online) {
+      for (const [id, name] of visible) if (!online.has(id)) {
+        remember({id:'presence:' + ++presenceSequence, to:'all', notice:'☼ ' + name + ' è entrato nella stanza ☼'});
+      }
+      for (const [id, name] of online) if (!visible.has(id)) {
+        remember({id:'presence:' + ++presenceSequence, to:'all', notice:'☼ ' + name + ' è uscito dalla stanza ☼'});
+      }
+    }
+    online = visible;
+    names = new Map(people.map(person => [person.id, participantName(person)]));
+    if (active !== 'all' && active !== 'previous' && !people.some(person => person.id === active && person.online !== false)) select('all', false);
+    const focused = document.activeElement?.dataset.person;
+    const role = people.find(person => person.id === self)?.role;
+    buttons.clear();
+    members.replaceChildren(...people.filter(person => person.online !== false).map(person => {
+      const row = document.createElement('li');
+      if (person.id === self) {
+        row.textContent = participantName(person) + ' (tu)';
+      } else {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.person = person.id;
+        button.addEventListener('click', () => select(person.id));
+        buttons.set(person.id, button);
+        row.append(button);
+        if ((role === 'admin' || role === 'operator') && person.role !== 'admin' &&
+           (person.role !== 'operator' || role === 'admin')) {
+          row.addEventListener('contextmenu', event => {
+            event.preventDefault();
+            moderate(person, role);
+          });
+          const menu = document.createElement('button');
+          menu.type = 'button';
+          menu.textContent = '⋯';
+          menu.setAttribute('aria-label','Modera ' + person.name);
+          menu.addEventListener('click', () => moderate(person, role));
+          row.append(menu);
+        }
+      }
+      return row;
+    }));
+    updateButtons();
+    if (focused && buttons.has(focused)) buttons.get(focused).focus();
+  }
+  function append(event) {
+    const item = document.createElement('li');
+    if (event.notice) {
+      item.className = 'presence';
+      item.textContent = event.notice;
+      feed.append(item);
+      empty.hidden = true;
+      return;
+    }
+    const time = document.createElement('time');
+    time.dateTime = new Date(event.time).toISOString();
+    time.textContent = clock.format(event.time);
+    const author = document.createElement('strong');
+    author.textContent = event.from === self ? 'Tu' : threadName(event.from);
+    const text = document.createElement('span');
+    text.textContent = event.value;
+    item.append(time, author, text);
+    feed.append(item);
+    empty.hidden = true;
+  }
+  function select(id, focus = true) {
+    active = id;
+    unread.delete(id);
+    const title = get('threadTitle');
+    title.textContent = id === 'all' || id === 'previous' ? threadName(id) : 'Privato con ' + threadName(id);
+    message.setAttribute('aria-label', 'Scrivi in ' + title.textContent);
+    form.hidden = id === 'previous';
+    message.value = drafts.get(id)?.text || '';
+    feed.replaceChildren();
+    empty.textContent = id === 'previous' ? 'Non ci sono messaggi precedenti.' : 'Non ci sono ancora messaggi di testo.';
+    empty.hidden = false;
+    for (const event of history.get(id)?.values() || []) append(event);
+    feedPane.scrollTop = feedPane.scrollHeight;
+    updateButtons();
+    if (focus && !form.hidden) message.focus();
+  }
+  function remember(event) {
+    const id = event.to === 'all' ? 'all' : !event.to ? 'previous' : event.from === self ? event.to : event.from;
+    if (!history.has(id)) history.set(id, new Map());
+    const thread = history.get(id);
+    if (thread.has(event.id)) return;
+    thread.set(event.id, event);
+    if (id === 'previous') previous.hidden = false;
+    if (id === active) {
+      const nearBottom = feedPane.scrollHeight - feedPane.scrollTop - feedPane.clientHeight < 80;
+      append(event);
+      if (nearBottom || event.from === self) feedPane.scrollTop = feedPane.scrollHeight;
+    } else if (event.from !== self) unread.set(id, (unread.get(id) || 0) + 1);
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    if (!key || polling) return;
+    polling = true;
+    try {
+      const data = await send('inbox', {after:cursor, includeSentText:true});
+      self = data.self;
+      invite ||= data.invite;
+      get('shareRoom').hidden = !invite;
+      updateMembers(data.members);
+      for (const event of data.events) {
+        cursor = Math.max(cursor, event.id);
+        if (event.kind !== 'text') continue;
+        remember(event);
+        if (event.from !== self) send('receipt',{id:event.id}).catch(()=>{});
+      }
+      updateButtons();
+      if (failed || status.textContent === 'Connessione in corso…') status.textContent = 'Connesso alla stanza.';
+      failed = false;
+    } catch (error) {
+      if (error.message === '403' || error.message === '451') {
+        try { sessionStorage.removeItem(storageKey); } catch {}
+        key = null;
+        room.hidden = true;
+        join.hidden = Boolean(adminRoom);
+        status.textContent = 'Sessione terminata.';
+      } else {
+        failed = true;
+        status.textContent = 'Connessione interrotta. Riprovo a collegarmi.';
+      }
+    } finally {
+      polling = false;
+      if (key) timer = setTimeout(refresh, 1800);
+    }
+  }
+  function openRoom() {
+    cursor = 0;
+    history.clear(); drafts.clear(); unread.clear();
+    online = null;
+    memberSignature = '';
+    previous.hidden = true;
+    join.hidden = true;
+    room.hidden = false;
+    select('all');
+    refresh();
+  }
+  common.addEventListener('click', () => select('all'));
+  previous.addEventListener('click', () => select('previous'));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  message.addEventListener('input', () => {
+    drafts.set(active, {text:message.value});
+  });
+  message.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  join.addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = get('nickname').value.trim();
+    if (!name) { get('nickname').focus(); return; }
+    const button = join.querySelector('button');
+    button.disabled = true;
+    status.textContent = 'Connessione in corso…';
+    try {
+      key = (await send('join',{invite,name})).key;
+      try { sessionStorage.setItem(storageKey,JSON.stringify({invite,key})); } catch {}
+      openRoom();
+    } catch (error) {
+      status.textContent = error.message === '403' ? 'Invito scaduto o non valido.' : error.message === '451' ? 'Accesso bloccato in questa stanza.' : error.message === '409' ? 'Nickname già in uso.' : 'Accesso non riuscito. Riprova.';
+    } finally { button.disabled = false; }
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const text = message.value.trim(), to = active;
+    if (!key || !text || sending || to === 'previous') return;
+    const button = form.querySelector('button');
+    const existing = drafts.get(to);
+    const draft = existing?.text.trim() === text ? existing : {text};
+    draft.nonce ||= crypto.randomUUID();
+    drafts.set(to, draft);
+    sending = true;
+    button.disabled = true;
+    try {
+      await send('send', {kind:'text', value:text, to, nonce:draft.nonce});
+      if (drafts.get(to) === draft) {
+        drafts.delete(to);
+        if (active === to) message.value = '';
+      }
+      status.textContent = 'Connesso alla stanza.';
+      refresh();
+    } catch (error) {
+      status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : 'Invio non riuscito. Il testo è ancora qui.';
+    } finally {
+      sending = false;
+      button.disabled = false;
+    }
+  });
+  if (adminRoom) {
+    get('shareRoom').hidden = true;
+    status.textContent = 'Connessione in corso…';
+    send('jirc-admin-join',{id:adminRoom}).then(data => {
+      key = data.key;
+      openRoom();
+    }).catch(() => { status.textContent = 'Accesso operatore non riuscito.'; });
+    return;
+  }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    if (saved?.invite === invite && /^[a-f0-9]{48}$/.test(saved.key)) {
+      key = saved.key;
+      status.textContent = 'Connessione in corso…';
+      openRoom();
+    }
+  } catch {}
+})();
+</script>
+<?php endif;?>
+</main>
+</body>
+</html>

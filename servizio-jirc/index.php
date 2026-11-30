@@ -1,0 +1,284 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/jirc.php';
+
+const GUARD = "<?php http_response_code(404); exit; ?>\n";
+const MAX_BYTES = 2600000;
+const LIVE_MS = 12000;
+const PRESENCE_MS = 30000;
+const DAY_MS = 86400000;
+
+function respond(int $status, array $data): never {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+function fail(int $status): never {
+    throw new RuntimeException('Richiesta non disponibile', $status);
+}
+
+function token(): string { return bin2hex(random_bytes(24)); }
+function digest(string $value): string { return hash('sha256', $value); }
+function validToken(mixed $value): bool {
+    return is_string($value) && preg_match('/^[a-f0-9]{48}$/D', $value) === 1;
+}
+
+function authToken(): string {
+    if (($_GET['action'] ?? '') === 'jirc-whois' && jircAdmin()) {
+        $member = $_SERVER['HTTP_X_JIRC_MEMBER'] ?? '';
+        return validToken($member) ? $member : '';
+    }
+    $value = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    return preg_match('/^Bearer ([a-f0-9]{48})$/D', $value, $found) === 1 ? $found[1] : '';
+}
+
+function member(array &$room, mixed $raw, int $now): array {
+    $name = is_string($raw) ? trim($raw) : '';
+    $online = array_filter($room['members'], static fn($person)=>($person['lastSeen'] ?? 0) > $now-PRESENCE_MS);
+    if ($name === '' || strlen($name) > 200 || count($online) >= 12 || count($room['members']) >= 120) fail(400);
+    $key = token();
+    $id = token();
+    $room['members'][$id] = ['name' => $name, 'secret' => digest($key), 'lastSeen' => $now];
+    return ['key' => $key, 'id' => $id];
+}
+
+function identity(array $rooms): array {
+    $key = authToken();
+    if (!validToken($key)) fail(403);
+    $hash = digest($key);
+    foreach ($rooms as $roomId => $room) {
+        foreach ($room['members'] as $id => $person) {
+            if (hash_equals($person['secret'], $hash)) return [$roomId, $id];
+        }
+    }
+    fail(403);
+}
+
+function valueOf(string $kind, mixed $value): mixed {
+    if (in_array($kind, ['voice-request', 'voice-accept', 'voice-stop'], true) && $value === true) return true;
+    if ($kind === 'text' && is_string($value) && trim($value) !== '' && strlen($value) <= 8000) return $value;
+    if ($kind === 'position' && is_array($value)) {
+        $lat = $value['lat'] ?? null;
+        $lon = $value['lon'] ?? null;
+        if (is_numeric($lat) && is_numeric($lon) && is_finite((float)$lat) && is_finite((float)$lon)
+                && abs((float)$lat) <= 90 && abs((float)$lon) <= 180) return ['lat'=>(float)$lat, 'lon'=>(float)$lon];
+    }
+    $limit = match($kind) { 'audio' => 1920000, 'voice' => 64000, default => 0 };
+    if ($limit && is_string($value) && strlen($value) <= $limit && strlen($value) % 4 === 0) {
+        $decoded = base64_decode($value, true);
+        if ($decoded !== false && strlen($decoded) > 0 && strlen($decoded) % 2 === 0) return $value;
+    }
+    fail(400);
+}
+
+function apply(array &$rooms, string $action, array $body, int $now): array {
+    if ($action === 'jirc-create') return jircNew($rooms,$body,$now);
+    if ($action === 'jirc-list') return ['rooms'=>jircList($rooms,$now)];
+    if ($action === 'jirc-admin-join') {
+        $id = $body['id'] ?? '';
+        if (!is_string($id) || !isset($rooms[$id])) fail(404);
+        return jircJoin($rooms[$id],$body,$now,true);
+    }
+    if ($action === 'room') {
+        if (count($rooms) >= 80) fail(429);
+        $invite = token();
+        $room = ['expires'=>$now + 30*DAY_MS, 'members'=>[], 'events'=>[], 'live'=>[], 'requests'=>[], 'grants'=>[], 'next'=>0];
+        $person = member($room, $body['name'] ?? null, $now);
+        $address = jircIp();
+        $room['members'][$person['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
+        $rooms[digest($invite)] = $room;
+        return $person + ['invite'=>$invite];
+    }
+    if ($action === 'join') {
+        $invite = $body['invite'] ?? null;
+        if (!validToken($invite) || !isset($rooms[digest($invite)])) fail(403);
+        $joined = &$rooms[digest($invite)];
+        if (isset($joined['title']) || isset($joined['bannedIp'])) return jircJoin($joined,$body,$now);
+        $result = member($joined,$body['name'] ?? null,$now);
+        $address = jircIp();
+        $joined['members'][$result['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
+        return $result;
+    }
+    [$roomId, $self] = identity($rooms);
+    $room = &$rooms[$roomId];
+    if ($action === 'jirc-whois') {
+        if (($room['members'][$self]['role'] ?? '') !== 'admin' || !jircAdmin()) fail(403);
+        $target = $body['target'] ?? '';
+        $person = is_string($target) ? ($room['members'][$target] ?? []) : [];
+        if (($person['lastSeen'] ?? 0) <= $now-PRESENCE_MS || !isset($person['address'])) fail(404);
+        return ['name'=>$person['name'],'ip'=>$person['address']];
+    }
+    if ($action === 'jirc-moderate') return jircModerate($room,$self,$body);
+    if ($now - ($room['members'][$self]['lastSeen'] ?? 0) >= 5000) {
+        $address = jircIp();
+        if (!in_array($room['members'][$self]['role'] ?? '', ['operator','admin'],true) && isset($room['bannedIp'][digest($address)])) fail(451);
+        $room['members'][$self]['lastSeen'] = $now;
+        $room['members'][$self]['address'] = $address;
+        $room['members'][$self]['ip'] = digest($address);
+    }
+
+    if ($action === 'send') {
+        $kind = is_string($body['kind'] ?? null) ? $body['kind'] : '';
+        $target = $body['to'] ?? null;
+        $nonce = $body['nonce'] ?? null;
+        if (!is_string($nonce) || preg_match('/^[a-f0-9-]{36}$/D', $nonce) !== 1 || !is_string($target)) fail(400);
+        $value = valueOf($kind, $body['value'] ?? null);
+        $control = in_array($kind, ['voice-request','voice-accept','voice-stop'], true);
+        $stream = ($control || $kind === 'voice') ? 'live' : 'events';
+        foreach ($room[$stream] as $event) {
+            if ($event['from'] === $self && $event['nonce'] === $nonce) return ['id'=>$event['id']];
+        }
+
+        if ($target === 'all') $audience = array_values(array_diff(array_keys($room['members']), [$self]));
+        elseif ($target !== $self && isset($room['members'][$target])) $audience = [$target];
+        else fail(400);
+        if (!$audience) fail(409);
+        if ($stream === 'events' && count($room['events']) >= 80) fail(429);
+        if ($stream === 'live' && count($room['live']) >= 180) fail(429);
+
+        if ($control) {
+            if (count($audience) !== 1) fail(400);
+            $other = $audience[0];
+            $direct = $self . ':' . $other;
+            $reverse = $other . ':' . $self;
+            $pair = strcmp($self, $other) < 0 ? $direct : $reverse;
+            if ($kind === 'voice-request') $room['requests'][$direct] = $now + 30000;
+            elseif ($kind === 'voice-accept') {
+                if (($room['requests'][$reverse] ?? 0) < $now) fail(403);
+                unset($room['requests'][$reverse]);
+                $room['grants'][$pair] = $now + 3600000;
+            } else unset($room['requests'][$direct], $room['requests'][$reverse], $room['grants'][$pair]);
+        }
+        if ($kind === 'voice') {
+            $audience = array_values(array_filter($audience, static function(string $other) use ($room, $self, $now): bool {
+                $pair = strcmp($self, $other) < 0 ? "$self:$other" : "$other:$self";
+                return ($room['grants'][$pair] ?? 0) > $now;
+            }));
+            if (!$audience) fail(403);
+            $recent = 0;
+            foreach (array_reverse($room['live']) as $event) {
+                if ($event['time'] < $now-1000) break;
+                if ($event['from'] === $self && $event['kind'] === 'voice') $recent++;
+            }
+            if ($recent >= 8) fail(429);
+        }
+        $id = $room['next'] = max($now*1000, $room['next']+1);
+        $room[$stream][] = ['id'=>$id,'nonce'=>$nonce,'kind'=>$kind,'value'=>$value,'from'=>$self,'to'=>$target,'people'=>$audience,
+            'time'=>$now,'seen'=>[],'played'=>[]];
+        return ['id'=>$id];
+    }
+
+    if ($action === 'receipt') {
+        foreach ($room['events'] as &$event) {
+            if ($event['id'] !== ($body['id'] ?? null) || !in_array($self, $event['people'], true)) continue;
+            $field = !empty($body['played']) && $event['kind']==='audio' ? 'played' : 'seen';
+            if (!in_array($self, $event[$field], true)) $event[$field][] = $self;
+            return [];
+        }
+        fail(404);
+    }
+
+    if ($action === 'inbox') {
+        $after = is_int($body['after'] ?? null) ? $body['after'] : 0;
+        $includeSentText = ($body['includeSentText'] ?? false) === true;
+        $events = array_filter(array_merge($room['events'], $room['live']), static fn($e)=>
+            $e['id'] > $after && (in_array($self, $e['people'], true) ||
+                ($includeSentText && $e['from'] === $self && $e['kind'] === 'text' && isset($e['to']))));
+        usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
+        $members = [];
+        foreach ($room['members'] as $id => $person) {
+            $members[] = ['id'=>$id,'name'=>$person['name'],'role'=>$person['role'] ?? 'member','online'=>($person['lastSeen'] ?? 0) > $now-PRESENCE_MS];
+        }
+        $counts = ['sent'=>0,'delivered'=>0,'played'=>0];
+        foreach ($room['events'] as $event) {
+            if ($event['from'] !== $self) continue;
+            $counts['sent']++;
+            if (!array_diff($event['people'], $event['seen'])) $counts['delivered']++;
+            if ($event['kind'] === 'audio' && !array_diff($event['people'], $event['played'])) $counts['played']++;
+        }
+        return ['self'=>$self,'invite'=>$room['invite'] ?? null,'members'=>$members,'events'=>array_slice($events,0,4),'counts'=>$counts];
+    }
+    fail(404);
+}
+
+$action = $_GET['action'] ?? '';
+if (!is_string($action)) respond(400, ['error'=>'Richiesta non valida']);
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if ($action === 'status') respond(200, ['service'=>'apparecchio','internet'=>true,'translation'=>false]);
+    if ($action === 'jirc' || $action === 'jirc-operator') {
+        $operator = $action === 'jirc-operator';
+        if ($operator && !jircAdmin()) {
+            header('WWW-Authenticate: Basic realm="J-IRC Operator", charset="UTF-8"');
+            respond(401,['error'=>'Accesso riservato']);
+        }
+        require __DIR__ . '/jirc-lobby.php';
+        exit;
+    }
+    if (isset($_GET['stanza']) || isset($_GET['operatore'])) {
+        $invite = $_GET['stanza'] ?? '';
+        $adminRoom = $_GET['operatore'] ?? null;
+        $title = 'Stanza AppArecchio';
+        $valid = false;
+        if ($adminRoom !== null && (!is_string($adminRoom) || !preg_match('/^[a-f0-9]{64}$/D',$adminRoom) || !jircAdmin())) {
+            respond(403,['error'=>'Accesso riservato']);
+        }
+        if (validToken($invite) || $adminRoom !== null) {
+            $store = __DIR__ . '/.apparecchio/rooms.php';
+            $raw = is_file($store) ? file_get_contents($store) : false;
+            $rooms = is_string($raw) ? json_decode(substr($raw, strlen(GUARD)), true) : null;
+            $record = $rooms[$adminRoom ?? digest($invite)] ?? [];
+            $valid = ($record['expires'] ?? 0) > (int)floor(microtime(true)*1000);
+            $title = $record['title'] ?? $title;
+        }
+        if (!$valid) http_response_code(404);
+        require __DIR__ . '/stanza-web.php';
+        exit;
+    }
+    respond(404, ['error'=>'Pagina non disponibile']);
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+
+if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
+if (in_array($action,['jirc-list','jirc-admin-join'],true) && !jircAdmin()) respond(403,['error'=>'Accesso riservato']);
+try {
+    $raw = file_get_contents('php://input', false, null, 0, MAX_BYTES+1);
+    if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
+    $data = json_decode($raw,true);
+    if (!is_array($data)) fail(400);
+    $directory = __DIR__ . '/.apparecchio';
+    if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) fail(503);
+    umask(0077);
+    $lock = fopen($directory . '/rooms.lock.php','c+');
+    if (!$lock || !flock($lock, LOCK_EX)) fail(503);
+    try {
+        $file = $directory . '/rooms.php';
+        $before = is_file($file) ? file_get_contents($file) : null;
+        $rooms = $before === null ? [] : json_decode(substr($before,strlen(GUARD)),true,512,JSON_THROW_ON_ERROR);
+        if (!is_array($rooms)) fail(503);
+        $now=(int)floor(microtime(true)*1000);
+        foreach ($rooms as $id => &$room) {
+            if ($room['expires'] < $now) {unset($rooms[$id]);continue;}
+            $room['events'] = array_values(array_filter($room['events'],static fn($e)=>$e['time'] > $now-7*DAY_MS));
+            $room['live'] = array_values(array_filter($room['live'],static fn($e)=>$e['time'] > $now-LIVE_MS));
+            $room['requests'] = array_filter($room['requests'], static fn($until)=>$until>$now);
+            $room['grants'] = array_filter($room['grants'], static fn($until)=>$until>$now);
+        }
+        unset($room);
+        $result = apply($rooms,$action,$data,$now);
+        $encoded = GUARD . json_encode($rooms,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if ($encoded !== $before) {
+            if (strlen($encoded)>24*1024*1024) fail(429);
+            $temp=$directory.'/stage.php';
+            if (file_put_contents($temp,$encoded)!==strlen($encoded) || !rename($temp,$file)) fail(503);
+        }
+    } finally {flock($lock,LOCK_UN);fclose($lock);}
+    respond(200,$result);
+} catch (Throwable $e) {
+    $code=$e instanceof RuntimeException?(int)$e->getCode():0;
+    respond($code>=400&&$code<600?$code:503,['error'=>'Richiesta non disponibile']);
+}
