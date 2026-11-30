@@ -243,7 +243,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       }
       const ownRow = person.id === self;
       const canOpenMenu = ownRow ? role === 'admin' :
-        person.role !== 'admin' && (role === 'admin' || (role === 'operator' && person.role !== 'operator'));
+        person.role !== 'admin' && (role === 'admin' || role === 'operator');
       if (canOpenMenu) {
         if (ownRow) row.tabIndex = 0;
         row.addEventListener('contextmenu', event => {

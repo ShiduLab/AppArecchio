@@ -81,7 +81,8 @@ function jircMuteKey(array $person, string $id): string {
 }
 
 function jircMuted(array $room, string $id): bool {
-    return isset($room['muted'][jircMuteKey($room['members'][$id],$id)]);
+    $person = $room['members'][$id];
+    return ($person['role'] ?? '') !== 'admin' && isset($room['muted'][jircMuteKey($person,$id)]);
 }
 
 function jircModerate(array &$room, string $self, array $body): array {
@@ -92,7 +93,7 @@ function jircModerate(array &$room, string $self, array $body): array {
     if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','pull-op'],true)) fail(400);
     $person = $room['members'][$id];
     $targetRole = $person['role'] ?? 'member';
-    if ($targetRole === 'admin' || ($targetRole === 'operator' && $role !== 'admin')) fail(403);
+    if ($targetRole === 'admin') fail(403);
     if ($kind === 'pull-op') {
         if ($role !== 'admin') fail(403);
         if ($targetRole !== 'member') fail(400);
