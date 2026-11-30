@@ -155,6 +155,9 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   const moderation = get('moderation');
   let target;
   function moderate(person, role) {
+    const ownRow = person.id === self;
+    moderation.querySelector('[value="kick"]').hidden = ownRow;
+    moderation.querySelector('[value="ban"]').hidden = ownRow;
     get('whois').hidden = role !== 'admin';
     target = person;
     moderation.returnValue = 'cancel';
@@ -210,19 +213,21 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
         button.addEventListener('click', () => select(person.id));
         buttons.set(person.id, button);
         row.append(button);
-        if ((role === 'admin' || role === 'operator') && person.role !== 'admin' &&
-           (person.role !== 'operator' || role === 'admin')) {
-          row.addEventListener('contextmenu', event => {
-            event.preventDefault();
-            moderate(person, role);
-          });
-          const menu = document.createElement('button');
-          menu.type = 'button';
-          menu.textContent = '⋯';
-          menu.setAttribute('aria-label','Modera ' + person.name);
-          menu.addEventListener('click', () => moderate(person, role));
-          row.append(menu);
-        }
+      }
+      const ownRow = person.id === self;
+      const canOpenMenu = ownRow ? role === 'admin' :
+        person.role !== 'admin' && (role === 'admin' || (role === 'operator' && person.role !== 'operator'));
+      if (canOpenMenu) {
+        row.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          moderate(person, role);
+        });
+        const menu = document.createElement('button');
+        menu.type = 'button';
+        menu.textContent = '⋯';
+        menu.setAttribute('aria-label', ownRow ? 'Who-is per ' + person.name : 'Modera ' + person.name);
+        menu.addEventListener('click', () => moderate(person, role));
+        row.append(menu);
       }
       return row;
     }));
