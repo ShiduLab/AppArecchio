@@ -128,7 +128,8 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   const clock = new Intl.DateTimeFormat('it-IT', {hour:'2-digit', minute:'2-digit'});
   let key, self, cursor = 0, timer, polling = false, failed = false, leaving = false, resuming = false;
   let active = 'all', names = new Map(), memberSignature = '', sending = false;
-  let online = null, presenceSequence = 0;
+  let privateNoticeSequence = 0;
+  const noticeTime = new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'medium'});
 
   async function send(action, data) {
     const url = new URL(endpoint);
@@ -192,7 +193,17 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     try {
       if (kind === 'whois') {
         const result = await send('jirc-whois',{target:target.id});
-        status.textContent = result.name + ' · IP ' + result.ip;
+        const fields = ['IP ' + result.ip,'Browser ' + result.browser,'Dispositivo ' + result.device,
+          result.client.platform && 'Piattaforma ' + result.client.platform,
+          result.client.language && 'Lingue ' + result.client.language,
+          result.client.brands && 'Browser dichiarati ' + result.client.brands,
+          result.client.agent && 'User agent ' + result.client.agent,
+          'Ruolo ' + ({admin:'jircOp',operator:'Operator',member:'Utente'}[result.role] || result.role),
+          result.joined && 'Ingresso ' + noticeTime.format(result.joined),
+          'Ultima attività ' + noticeTime.format(result.lastSeen)];
+        remember({id:'whois:' + ++privateNoticeSequence,to:'all',from:self,
+          notice:'☼ ' + result.name + ' is: ' + fields.filter(Boolean).join(' · ') + ' ☼'});
+        if (active !== 'all') select('all',false);
         return;
       }
       await send('jirc-moderate',{target:target.id,kind});
@@ -213,16 +224,6 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     const signature = JSON.stringify(people);
     if (signature === memberSignature) return;
     memberSignature = signature;
-    const visible = new Map(people.filter(person => person.online !== false && person.id !== self).map(person => [person.id, person.name]));
-    if (online) {
-      for (const [id, name] of visible) if (!online.has(id)) {
-        remember({id:'presence:' + ++presenceSequence, to:'all', notice:'☼ ' + name + ' è entrato nella stanza ☼'});
-      }
-      for (const [id, name] of online) if (!visible.has(id)) {
-        remember({id:'presence:' + ++presenceSequence, to:'all', notice:'☼ ' + name + ' è uscito dalla stanza ☼'});
-      }
-    }
-    online = visible;
     names = new Map(people.map(person => [person.id, participantName(person)]));
     if (active !== 'all' && active !== 'previous' && !people.some(person => person.id === active && person.online !== false)) select('all', false);
     const focused = document.activeElement?.dataset.person;
@@ -265,6 +266,14 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     }));
     updateButtons();
     if (focused && buttons.has(focused)) buttons.get(focused).focus();
+  }
+  function serviceNotice(event) {
+    const {action,actor,target,room,time} = event;
+    if (action === 'join' || action === 'leave') {
+      return '☼ ' + actor + (action === 'join' ? ' Join ' : ' Leave ') + room + ', ' + noticeTime.format(time) + ' ☼';
+    }
+    if (action === 'pull-op') return '☼ PullOp @' + target + ' NewOp ☼';
+    return '☼ ' + actor + ' ' + action + ' ' + target + ' ☼';
   }
   function append(event) {
     const item = document.createElement('li');
@@ -328,6 +337,10 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       updateMembers(data.members);
       for (const event of data.events) {
         cursor = Math.max(cursor, event.id);
+        if (event.kind === 'service') {
+          remember({...event,notice:serviceNotice(event)});
+          continue;
+        }
         if (event.kind !== 'text') continue;
         remember(event);
         if (event.from !== self) send('receipt',{id:event.id}).catch(()=>{});
@@ -389,7 +402,6 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   function openRoom() {
     cursor = 0;
     history.clear(); drafts.clear(); unread.clear();
-    online = null;
     memberSignature = '';
     previous.hidden = true;
     join.hidden = true;

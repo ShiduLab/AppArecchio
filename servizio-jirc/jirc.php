@@ -33,6 +33,48 @@ function jircAdmin(): bool {
         && hash_equals($config['user'],$user);
 }
 
+function jircClient(): array {
+    $headers = ['agent'=>'HTTP_USER_AGENT','brands'=>'HTTP_SEC_CH_UA',
+        'platform'=>'HTTP_SEC_CH_UA_PLATFORM','mobile'=>'HTTP_SEC_CH_UA_MOBILE','language'=>'HTTP_ACCEPT_LANGUAGE'];
+    $client = [];
+    foreach ($headers as $name=>$header) {
+        $value = trim($_SERVER[$header] ?? '');
+        if ($value !== '') $client[$name] = substr($value,0,512);
+    }
+    return $client;
+}
+
+function jircDisplayName(array $person): string {
+    return (in_array($person['role'] ?? '', ['admin','operator'],true) ? '@' : '') . $person['name'];
+}
+
+function jircNotice(array &$room, string $kind, string $actor, string $target, int $now): void {
+    $id = $room['next'] = max($now*1000,$room['next']+1);
+    $room['service'][] = ['id'=>$id,'kind'=>'service','to'=>'all','action'=>$kind,'actor'=>$actor,
+        'target'=>$target,'room'=>$room['title'] ?? 'Stanza AppArecchio','time'=>$now];
+    if (count($room['service']) > 256) array_shift($room['service']);
+}
+
+function jircWho(array $person, int $now): array {
+    $data = $person['client'] ?? [];
+    $agent = $data['agent'] ?? '';
+    $browser = 'Non rilevato';
+    foreach (['Opera'=>'~OPR/|Opera Mini|Opera Mobi~i','Edge'=>'~Edg(?:A|iOS)?/~i',
+              'Samsung Internet'=>'~SamsungBrowser/~i','Firefox'=>'~Firefox/|FxiOS/~i',
+              'Chrome'=>'~Chrome/|CriOS/~i','Safari'=>'~Safari/~i'] as $name=>$pattern) {
+        if (preg_match($pattern,$agent)) {$browser=$name;break;}
+    }
+    $device = match (true) {
+        preg_match('~iPad|Tablet|Android(?!.*Mobile)~i',$agent) === 1 => 'Tablet',
+        ($data['mobile'] ?? '') === '?1' || preg_match('~Mobile|iPhone|Android~i',$agent) === 1 => 'Cellulare',
+        $agent !== '' => 'Computer o altro dispositivo',
+        default => 'Non rilevato'
+    };
+    return ['name'=>$person['name'],'ip'=>$person['address'],'browser'=>$browser,'device'=>$device,
+        'client'=>$data,'role'=>$person['role'] ?? 'member','joined'=>$person['joined'] ?? null,
+        'lastSeen'=>$person['lastSeen'],'present'=>jircPresent($person,$now)];
+}
+
 function jircPresent(array $person, int $now): bool {
     return !empty($person['web']) || ($person['lastSeen'] ?? 0) > $now-PRESENCE_MS;
 }

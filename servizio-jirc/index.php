@@ -40,7 +40,7 @@ function member(array &$room, mixed $raw, int $now): array {
     if ($name === '' || strlen($name) > 200 || count($online) >= 12 || count($room['members']) >= 120) fail(400);
     $key = token();
     $id = token();
-    $room['members'][$id] = ['name' => $name, 'secret' => digest($key), 'lastSeen' => $now];
+    $room['members'][$id] = ['name' => $name, 'secret' => digest($key), 'lastSeen' => $now, 'joined'=>$now, 'client'=>jircClient()];
     return ['key' => $key, 'id' => $id];
 }
 
@@ -81,7 +81,15 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
     if ($action === 'jirc-admin-join') {
         $id = $body['id'] ?? '';
         if (!is_string($id) || !isset($rooms[$id])) fail(404);
-        return jircJoin($rooms[$id],$body,$now,true);
+        $room = &$rooms[$id];
+        $before = $room['members'];
+        $result = jircJoin($room,$body,$now,true);
+        $member = $result['id'];
+        $room['members'][$member]['client'] = jircClient();
+        if (!isset($before[$member]) || !jircPresent($before[$member],$now)) {
+            jircNotice($room,'join',jircDisplayName($room['members'][$member]),'',$now);
+        }
+        return $result;
     }
     if ($action === 'room') {
         if (count($rooms) >= 80) fail(429);
@@ -90,6 +98,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         $person = member($room, $body['name'] ?? null, $now);
         $address = jircIp();
         $room['members'][$person['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
+        jircNotice($room,'join',jircDisplayName($room['members'][$person['id']]),'',$now);
         $rooms[digest($invite)] = $room;
         return $person + ['invite'=>$invite];
     }
@@ -99,7 +108,14 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         $joined = &$rooms[digest($invite)];
         if ($action === 'jirc-resume') return jircResume($joined,$now);
         if (isset($joined['title']) || isset($joined['bannedIp'])) {
+            $before = $joined['members'];
             $result = jircJoin($joined,$body,$now);
+            $person = &$joined['members'][$result['id']];
+            $person['client'] = jircClient();
+            if (!isset($before[$result['id']]) || !jircPresent($before[$result['id']],$now)) {
+                jircNotice($joined,'join',jircDisplayName($person),'',$now);
+            }
+            unset($person);
             unset($joined['resumeBlocked'][$joined['members'][$result['id']]['browser']]);
             return $result;
         }
@@ -107,6 +123,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         $address = jircIp();
         $joined['members'][$result['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
         unset($joined['resumeBlocked'][$joined['members'][$result['id']]['browser']]);
+        jircNotice($joined,'join',jircDisplayName($joined['members'][$result['id']]),'',$now);
         return $result;
     }
     [$roomId, $self] = identity($rooms);
@@ -116,12 +133,21 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         $target = $body['target'] ?? '';
         $person = is_string($target) ? ($room['members'][$target] ?? []) : [];
         if (!jircPresent($person,$now) || !isset($person['address'])) fail(404);
-        return ['name'=>$person['name'],'ip'=>$person['address']];
+        return jircWho($person,$now);
     }
-    if ($action === 'jirc-moderate') return jircModerate($room,$self,$body);
+    if ($action === 'jirc-moderate') {
+        $target = $body['target'] ?? null;
+        $person = is_string($target) ? ($room['members'][$target] ?? null) : null;
+        $result = jircModerate($room,$self,$body);
+        if (!empty($result['changed']) && $person !== null) {
+            jircNotice($room,$body['kind'],jircDisplayName($room['members'][$self]),$person['name'],$now);
+        }
+        return $result;
+    }
     if ($action === 'jirc-leave') {
         $browser = $room['members'][$self]['browser'] ?? '';
         if ($browser !== '' && ($room['members'][$self]['role'] ?? '') !== 'admin') $room['resumeBlocked'][$browser] = true;
+        jircNotice($room,'leave',jircDisplayName($room['members'][$self]),'',$now);
         unset($room['members'][$self]);
         if (($room['operator'] ?? null) === $self) $room['operator'] = null;
         return ['ok'=>true];
@@ -131,6 +157,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         if (!in_array($room['members'][$self]['role'] ?? '', ['operator','admin'],true) && isset($room['bannedIp'][digest($address)])) fail(451);
         $room['members'][$self]['lastSeen'] = $now;
         $room['members'][$self]['address'] = $address;
+        $room['members'][$self]['client'] = jircClient();
         $room['members'][$self]['ip'] = digest($address);
     }
 
@@ -206,8 +233,8 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
             }
         }
         $readCommon = ($room['members'][$self]['role'] ?? '') === 'admin';
-        $events = array_filter(array_merge($room['events'], $room['live']), static fn($e)=>
-            $e['id'] > $after && (in_array($self, $e['people'], true) ||
+        $events = array_filter(array_merge($room['events'], $room['live'], $includeSentText ? ($room['service'] ?? []) : []), static fn($e)=>
+            $e['id'] > $after && ($e['kind'] === 'service' || in_array($self, $e['people'], true) ||
                 ($includeSentText && $e['kind'] === 'text' && isset($e['to']) &&
                     ($e['from'] === $self || ($readCommon && $e['to'] === 'all')))));
         usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
