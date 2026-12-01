@@ -150,7 +150,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
         if ($target === 'all') $audience = array_values(array_diff(array_keys($room['members']), [$self]));
         elseif ($target !== $self && isset($room['members'][$target])) $audience = [$target];
         else fail(400);
-        if (!$audience) fail(409);
+        if (!$audience && ($kind !== 'text' || $target !== 'all')) fail(409);
         if ($stream === 'events' && count($room['events']) >= 80) fail(429);
         if ($stream === 'live' && count($room['live']) >= 180) fail(429);
 
@@ -205,9 +205,11 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
                 $room['members'][$self]['web'] = true;
             }
         }
+        $readCommon = ($room['members'][$self]['role'] ?? '') === 'admin';
         $events = array_filter(array_merge($room['events'], $room['live']), static fn($e)=>
             $e['id'] > $after && (in_array($self, $e['people'], true) ||
-                ($includeSentText && $e['from'] === $self && $e['kind'] === 'text' && isset($e['to']))));
+                ($includeSentText && $e['kind'] === 'text' && isset($e['to']) &&
+                    ($e['from'] === $self || ($readCommon && $e['to'] === 'all')))));
         usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
         $members = [];
         foreach ($room['members'] as $id => $person) {
