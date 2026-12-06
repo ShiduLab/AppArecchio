@@ -89,13 +89,37 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
 <script nonce="<?=$nonce?>">
 (() => {
   const params = new URL(location.href).searchParams;
-  let invite = params.get('stanza');
+  let invite = params.get('invito') || params.get('stanza');
   const adminRoom = params.get('operatore');
+  const chan = <?=json_encode($valid ? ltrim(($title ?? 'AppArecchio'), '#') : null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
+  const slot = name => 'apparecchio-chan-invite:' + name;
+  <?php if (!$valid): ?>
+  if (<?=!empty($resumeChan) ? 'true' : 'false'?>) {
+    try {
+      const saved = sessionStorage.getItem(slot(params.get('Chan')));
+      if (/^[a-f0-9]{48}$/.test(saved || '')) {
+        const url = new URL(location.href);
+        url.searchParams.set('invito', saved);
+        location.replace(url.href);
+      }
+    } catch {}
+  }
+  return;
+  <?php endif; ?>
+  if (invite && chan && !adminRoom) {
+    try {
+      sessionStorage.setItem(slot(chan), invite);
+      const clean = new URL('index.php', location.href);
+      clean.searchParams.set('Chan', chan);
+      window.history.replaceState(null, '', clean);
+    } catch {}
+  }
   const get = id => document.getElementById(id);
   get('shareRoom').addEventListener('click', async () => {
     if (!invite) return;
     const url = new URL('index.php', location.href);
-    url.searchParams.set('stanza', invite);
+    if (chan) url.searchParams.set('Chan', chan);
+    url.searchParams.set(chan ? 'invito' : 'stanza', invite);
     try { await navigator.clipboard.writeText(url.href); } catch {}
     if (navigator.share) {
       try {

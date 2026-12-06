@@ -191,8 +191,10 @@ form.addEventListener('submit', async event => {
   const button = form.querySelector('button');
   button.disabled = true;
   try {
-    const {invite} = await post('jirc-create',{title:get('title').value.trim()});
-    field.value = roomUrl('stanza',invite);
+    const {invite, chan} = await post('jirc-create',{title:get('title').value.trim()});
+    const link = new URL(roomUrl('Chan', chan));
+    link.searchParams.set('invito', invite);
+    field.value = link.href;
     get('open').href = field.value;
     get('invitation').hidden = false;
     statusOutput.textContent = 'Stanza creata.';

@@ -265,8 +265,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         require __DIR__ . '/jirc-lobby.php';
         exit;
     }
-    if (isset($_GET['stanza']) || isset($_GET['operatore'])) {
-        $invite = $_GET['stanza'] ?? '';
+    if (isset($_GET['Chan']) || isset($_GET['stanza']) || isset($_GET['operatore'])) {
+        $chan = $_GET['Chan'] ?? null;
+        $invite = $_GET['invito'] ?? $_GET['stanza'] ?? '';
+        $resumeChan = is_string($chan) && $chan !== '' && $invite === '' && !isset($_GET['operatore']);
         $adminRoom = $_GET['operatore'] ?? null;
         $title = 'Stanza AppArecchio';
         $valid = false;
@@ -282,6 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $record = $rooms[$adminRoom ?? digest($invite)] ?? [];
             $valid = ($record['expires'] ?? 0) > (int)floor(microtime(true)*1000);
             $title = $record['title'] ?? $title;
+            if ($chan !== null && $chan !== ltrim($title, '#')) $valid = false;
         }
         if (!$valid) http_response_code(404);
         require __DIR__ . '/stanza-web.php';

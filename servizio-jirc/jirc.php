@@ -112,7 +112,7 @@ function jircNew(array &$rooms, array $body, int $now): array {
         'operator'=>null, 'bannedIp'=>[], 'bannedBrowser'=>[],
         'expires'=>$now+30*DAY_MS,'members'=>[],'events'=>[],'live'=>[],'requests'=>[],'grants'=>[],'next'=>0
     ];
-    return ['invite'=>$invite];
+    return ['invite'=>$invite, 'chan'=>ltrim($rooms[digest($invite)]['title'], '#')];
 }
 
 function jircJoin(array &$room, array $body, int $now, bool $admin = false): array {
