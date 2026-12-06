@@ -45,13 +45,14 @@ function jircClient(): array {
 }
 
 function jircDisplayName(array $person): string {
-    return (in_array($person['role'] ?? '', ['admin','operator'],true) ? '@' : '') . $person['name'];
+    return (in_array($person['role'] ?? '', ['admin','operator'],true) ? '@' : '+') . ltrim($person['name'], '@+');
 }
 
-function jircNotice(array &$room, string $kind, string $actor, string $target, int $now): void {
+function jircNotice(array &$room, string $kind, string $actor, string $target, int $now, string $reason = ''): void {
     $id = $room['next'] = max($now*1000,$room['next']+1);
     $room['service'][] = ['id'=>$id,'kind'=>'service','to'=>'all','action'=>$kind,'actor'=>$actor,
         'target'=>$target,'room'=>$room['title'] ?? 'Stanza AppArecchio','time'=>$now];
+    if ($reason !== '') $room['service'][array_key_last($room['service'])]['reason'] = $reason;
     if (count($room['service']) > 256) array_shift($room['service']);
 }
 
@@ -85,7 +86,7 @@ function jircResume(array &$room, int $now): array {
     $address = jircIp();
     $ip = digest($address);
     if (isset($room['bannedBrowser'][$browser]) ||
-        (($room['creator'] ?? null) !== $browser && isset($room['bannedIp'][$ip]))) fail(451);
+        isset($room['bannedIp'][$ip])) fail(451);
     foreach (array_reverse($room['members'],true) as $id=>$person) {
         if (($person['browser'] ?? null) !== $browser || ($person['role'] ?? '') === 'admin') continue;
         $key = substr(hash_hmac('sha256','jirc-web:' . $id,$_COOKIE['jirc_browser']),0,48);
@@ -120,7 +121,7 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false): arr
     $address = jircIp();
     $ip = digest($address);
     if (!$admin && (isset($room['bannedBrowser'][$browser]) ||
-        (($room['creator'] ?? null) !== $browser && isset($room['bannedIp'][$ip])))) fail(451);
+        isset($room['bannedIp'][$ip]))) fail(451);
     $role = $admin ? 'admin' : 'member';
     $name = $admin ? 'jircOp' : jircLabel($body['name'] ?? null);
     if (!$admin && strcasecmp($name,'jircOp') === 0) fail(400);
@@ -149,17 +150,24 @@ function jircMuted(array $room, string $id): bool {
     return ($person['role'] ?? '') !== 'admin' && isset($room['muted'][jircMuteKey($person,$id)]);
 }
 
+function jircRemoveMember(array &$room, string $id): void {
+    $browser = $room['members'][$id]['browser'] ?? '';
+    if ($browser !== '') $room['resumeBlocked'][$browser] = true;
+    unset($room['members'][$id]);
+    if (($room['operator'] ?? null) === $id) $room['operator'] = null;
+}
+
 function jircModerate(array &$room, string $self, array $body): array {
     $role = $room['members'][$self]['role'] ?? '';
     $id = $body['target'] ?? null;
     $kind = $body['kind'] ?? null;
     if (!in_array($role,['operator','admin'],true)) fail(403);
-    if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','pull-op'],true)) fail(400);
+    if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','op','pull-op'],true)) fail(400);
     $person = $room['members'][$id];
     $targetRole = $person['role'] ?? 'member';
     if ($targetRole === 'admin') fail(403);
-    if ($kind === 'pull-op') {
-        if ($role !== 'admin') fail(403);
+    if ($kind === 'op' || $kind === 'pull-op') {
+        if ($kind === 'pull-op' && $role !== 'admin') fail(403);
         if ($targetRole !== 'member') fail(400);
         $room['members'][$id]['role'] = 'operator';
         return ['ok'=>true,'changed'=>true];
@@ -175,19 +183,15 @@ function jircModerate(array &$room, string $self, array $body): array {
         if (!isset($person['ip'],$person['browser'])) fail(409);
         $room['bannedIp'][$person['ip']] = true;
         $room['bannedBrowser'][$person['browser']] = true;
+        if (($room['operator'] ?? null) === $id) unset($room['creator']);
     }
     foreach ($room['members'] as $memberId => $candidate) {
         $blocked = $kind === 'ban'
-            && !in_array($candidate['role'] ?? '', ['operator','admin'],true)
+            && ($candidate['role'] ?? '') !== 'admin'
             && (($candidate['ip'] ?? null) === $person['ip'] || ($candidate['browser'] ?? null) === $person['browser']);
         if ($memberId === $id || $blocked) {
-            if (!empty($candidate['browser'])) $room['resumeBlocked'][$candidate['browser']] = true;
-            unset($room['members'][$memberId]);
+            jircRemoveMember($room,$memberId);
         }
-    }
-    if (($room['operator'] ?? null) === $id) {
-        $room['operator'] = null;
-        if ($kind === 'ban') unset($room['creator']);
     }
     return ['ok'=>true,'changed'=>true];
 }

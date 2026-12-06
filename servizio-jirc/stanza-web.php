@@ -211,23 +211,25 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) moderation.close('cancel');
   });
+  function showWhois(result) {
+    const fields = ['IP ' + result.ip,'Browser ' + result.browser,'Dispositivo ' + result.device,
+      result.client.platform && 'Piattaforma ' + result.client.platform,
+      result.client.language && 'Lingue ' + result.client.language,
+      result.client.brands && 'Browser dichiarati ' + result.client.brands,
+      result.client.agent && 'User agent ' + result.client.agent,
+      'Ruolo ' + ({admin:'jircOp',operator:'Operator',member:'Utente'}[result.role] || result.role),
+      result.joined && 'Ingresso ' + noticeTime.format(result.joined),
+      'Ultima attività ' + noticeTime.format(result.lastSeen)];
+    remember({id:'whois:' + ++privateNoticeSequence,to:'all',from:self,
+      notice:'☼ ' + result.name + ' is: ' + fields.filter(Boolean).join(' · ') + ' ☼'});
+    if (active !== 'all') select('all',false);
+  }
   moderation.addEventListener('close', async () => {
     const kind = moderation.returnValue;
     if (!['whois','mute','unmute','kick','ban','pull-op'].includes(kind)) return;
     try {
       if (kind === 'whois') {
-        const result = await send('jirc-whois',{target:target.id});
-        const fields = ['IP ' + result.ip,'Browser ' + result.browser,'Dispositivo ' + result.device,
-          result.client.platform && 'Piattaforma ' + result.client.platform,
-          result.client.language && 'Lingue ' + result.client.language,
-          result.client.brands && 'Browser dichiarati ' + result.client.brands,
-          result.client.agent && 'User agent ' + result.client.agent,
-          'Ruolo ' + ({admin:'jircOp',operator:'Operator',member:'Utente'}[result.role] || result.role),
-          result.joined && 'Ingresso ' + noticeTime.format(result.joined),
-          'Ultima attività ' + noticeTime.format(result.lastSeen)];
-        remember({id:'whois:' + ++privateNoticeSequence,to:'all',from:self,
-          notice:'☼ ' + result.name + ' is: ' + fields.filter(Boolean).join(' · ') + ' ☼'});
-        if (active !== 'all') select('all',false);
+        showWhois(await send('jirc-whois',{target:target.id}));
         return;
       }
       await send('jirc-moderate',{target:target.id,kind});
@@ -297,6 +299,12 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       return '☼ ' + actor + (action === 'join' ? ' Join ' : ' Leave ') + room + ', ' + noticeTime.format(time) + ' ☼';
     }
     if (action === 'pull-op') return '☼ PullOp @' + target + ' NewOp ☼';
+    if (action === 'kick') {
+      const nick = /^[+@]/.test(target) ? target : '+' + target;
+      return '☼ ' + actor + ' ha kickato ' + nick + (event.reason ? ' [' + event.reason + ']' : '')
+        + ' [' + noticeTime.format(time) + '] ☼';
+    }
+    if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore ☼';
     return '☼ ' + actor + ' ' + action + ' ' + target + ' ☼';
   }
   function append(event) {
@@ -469,6 +477,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     const text = message.value.trim(), to = active;
     if (!key || !text || sending || to === 'previous') return;
     const button = form.querySelector('button');
+    const command = text.startsWith('/');
     const existing = drafts.get(to);
     const draft = existing?.text.trim() === text ? existing : {text};
     draft.nonce ||= crypto.randomUUID();
@@ -476,15 +485,26 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     sending = true;
     button.disabled = true;
     try {
-      await send('send', {kind:'text', value:text, to, nonce:draft.nonce});
+      const result = command ? await send('jirc-command',{line:text})
+        : await send('send', {kind:'text', value:text, to, nonce:draft.nonce});
       if (drafts.get(to) === draft) {
         drafts.delete(to);
         if (active === to) message.value = '';
       }
-      status.textContent = 'Connesso alla stanza.';
+      if (command && result.whois) showWhois(result.whois);
+      status.textContent = command ? 'Comando eseguito.' : 'Connesso alla stanza.';
       refresh();
     } catch (error) {
-      status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : error.message === '423' ? 'Sei in mute in questa stanza. Il testo è ancora qui.' : 'Invio non riuscito. Il testo è ancora qui.';
+      if (command) {
+        status.textContent = ({
+          400:'Comando o argomenti non validi.',
+          403:'Non hai il permesso di eseguire questo comando.',
+          404:'Il nickname non è presente nella stanza.',
+          409:'Operazione non disponibile per questo nickname.'
+        })[error.message] || 'Comando non riuscito.';
+      } else {
+        status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : error.message === '423' ? 'Sei in mute in questa stanza. Il testo è ancora qui.' : 'Invio non riuscito. Il testo è ancora qui.';
+      }
     } finally {
       sending = false;
       button.disabled = false;

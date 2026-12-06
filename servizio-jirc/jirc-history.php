@@ -19,6 +19,7 @@ function historyQuery(PDO $db,string $sql,array $values = []): PDOStatement {
 function historyInit(PDO $db): void {
     $db->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS relay (id INTEGER PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jirc_global_bans (ip TEXT PRIMARY KEY, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS archive_rooms (id TEXT PRIMARY KEY, title TEXT NOT NULL, opened INTEGER NOT NULL, touched INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS archive_rooms_order ON archive_rooms (opened DESC,id DESC);
 CREATE TABLE IF NOT EXISTS archive_messages (
@@ -113,7 +114,7 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
                     [$session['id'],$person['address'],$seen,$seen]);
             }
             if (!isset($current['members'][$member])) {
-                $ended = in_array($action,['jirc-moderate','jirc-leave'],true) ? $now : $seen;
+                $ended = in_array($action,['jirc-command','jirc-moderate','jirc-leave'],true) ? $now : $seen;
                 historyQuery($db,'UPDATE archive_sessions SET ended=? WHERE id=?',[$ended,$session['id']]);
             }
         }

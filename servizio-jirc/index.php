@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/jirc.php';
 require __DIR__ . '/jirc-auth.php';
 require __DIR__ . '/jirc-history.php';
+require __DIR__ . '/jirc-command.php';
 
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 const MAX_BYTES = 2600000;
@@ -75,7 +76,8 @@ function valueOf(string $kind, mixed $value): mixed {
     fail(400);
 }
 
-function apply(array &$rooms, string $action, array $body, int $now): array {
+function apply(PDO $db, array &$rooms, string $action, array $body, int $now): array {
+    if (in_array($action,['jirc-create','room','join','jirc-resume'],true) && jircGloballyBanned($db,jircIp())) fail(451);
     if ($action === 'jirc-create') return jircNew($rooms,$body,$now);
     if ($action === 'jirc-list') return ['rooms'=>jircList($rooms,$now)];
     if ($action === 'jirc-admin-join') {
@@ -128,6 +130,11 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
     }
     [$roomId, $self] = identity($rooms);
     $room = &$rooms[$roomId];
+    if (($room['members'][$self]['role'] ?? '') !== 'admin') {
+        $address = jircIp();
+        if (isset($room['bannedIp'][digest($address)]) || jircGloballyBanned($db,$address)) fail(451);
+    }
+    if ($action === 'jirc-command') return jircCommand($db,$rooms,$roomId,$self,$body['line'] ?? null,$now);
     if ($action === 'jirc-whois') {
         if (($room['members'][$self]['role'] ?? '') !== 'admin' || !jircSignedIn()) fail(403);
         $target = $body['target'] ?? '';
@@ -154,7 +161,6 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
     }
     if ($now - ($room['members'][$self]['lastSeen'] ?? 0) >= 5000) {
         $address = jircIp();
-        if (!in_array($room['members'][$self]['role'] ?? '', ['operator','admin'],true) && isset($room['bannedIp'][digest($address)])) fail(451);
         $room['members'][$self]['lastSeen'] = $now;
         $room['members'][$self]['address'] = $address;
         $room['members'][$self]['client'] = jircClient();
@@ -163,7 +169,7 @@ function apply(array &$rooms, string $action, array $body, int $now): array {
 
     if ($action === 'send') {
         $kind = is_string($body['kind'] ?? null) ? $body['kind'] : '';
-        if ($kind === 'text' && jircMuted($room,$self)) fail(423);
+        if (in_array($kind,['text','audio','voice','voice-request','voice-accept'],true) && jircMuted($room,$self)) fail(423);
         $target = $body['to'] ?? null;
         $nonce = $body['nonce'] ?? null;
         if (!is_string($nonce) || preg_match('/^[a-f0-9-]{36}$/D', $nonce) !== 1 || !is_string($target)) fail(400);
@@ -293,7 +299,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
 if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
@@ -326,7 +332,7 @@ try {
             $room['grants'] = array_filter($room['grants'], static fn($until)=>$until>$now);
         }
         unset($room);
-        $result = $action === 'jirc-history' ? historyOutput($db,$data,$now,$rooms) : apply($rooms,$action,$data,$now);
+        $result = $action === 'jirc-history' ? historyOutput($db,$data,$now,$rooms) : apply($db,$rooms,$action,$data,$now);
         if ($seed || $rooms !== $before) {
             historySync($db,$before,$rooms,$action,$data,$result,$now,false);
             $encoded = json_encode($rooms,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
