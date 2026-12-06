@@ -2,6 +2,10 @@
 
 ## Versioni e manuale
 
+**J.1RC.om · Versione ufficiale** · [APK firmato](downloads/AppArecchio-J.1RC.om.apk) · [Sorgenti e compilazione](release/J.1RC.om) · [Pagina ShiduLab](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html)
+
+BustaBanda aggiunge Bassi, Medi e Alti sotto il titolo e agisce prima dell’equalizzatore a dieci bande. Reset azzera i tre fader. L’app usa il favicon del Botolo come icona Android.
+
 **J.1.RC** · [Scarica l’APK](https://github.com/ShiduLab/AppArecchio/raw/J.1.RC/downloads/AppArecchio-J.1.RC.apk) · [Versione su GitHub](https://github.com/ShiduLab/AppArecchio/tree/J.1.RC) · [Sorgenti e compilazione](release/J.1.RC) · [Schermata interattiva](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#mappa)
 
 **J.1.12 · Stabile** · [Scarica l’APK](downloads/AppArecchio-J.1.12.apk) · [Pagina di AppArecchio su ShiduLab](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html)
