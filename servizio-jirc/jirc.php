@@ -77,7 +77,17 @@ function jircWho(array $person, int $now): array {
 }
 
 function jircPresent(array $person, int $now): bool {
-    return !empty($person['web']) || ($person['lastSeen'] ?? 0) > $now-PRESENCE_MS;
+    $timeout = !empty($person['web']) || ($person['role'] ?? '') === 'admin' ? 180000 : PRESENCE_MS;
+    return ($person['lastSeen'] ?? 0) > $now - $timeout;
+}
+
+function jircExpireMembers(array &$room, int $now): void {
+    foreach ($room['members'] as $id=>$person) {
+        if (jircPresent($person,$now)) continue;
+        jircNotice($room,'ping-timeout',jircDisplayName($person),'',$now,'Server Ping timeout');
+        unset($room['members'][$id]);
+        if (($room['operator'] ?? null) === $id) $room['operator'] = null;
+    }
 }
 
 function jircResume(array &$room, int $now): array {

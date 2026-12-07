@@ -296,6 +296,10 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
   function serviceNotice(event) {
     const {action,actor,target,room,time} = event;
+    if (action === 'ping-timeout') {
+      return "☼ " + actor + " ha lasciato la stanza [Reason] 'Server Ping timeout' " + noticeTime.format(time) + " ☼";
+    }
+
     if (action === 'join' || action === 'leave') {
       return '☼ ' + actor + (action === 'join' ? ' Join ' : ' Leave ') + room + ', ' + noticeTime.format(time) + ' ☼';
     }

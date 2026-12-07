@@ -326,6 +326,7 @@ try {
         if ($seed) historySync($db,$before,$before,'',[],[],$now,true);
         foreach ($rooms as $id => &$room) {
             if ($room['expires'] < $now) {unset($rooms[$id]);continue;}
+            jircExpireMembers($room,$now);
             $room['events'] = array_values(array_filter($room['events'],static fn($e)=>$e['time'] > $now-7*DAY_MS));
             $room['live'] = array_values(array_filter($room['live'],static fn($e)=>$e['time'] > $now-LIVE_MS));
             $room['requests'] = array_filter($room['requests'], static fn($until)=>$until>$now);
