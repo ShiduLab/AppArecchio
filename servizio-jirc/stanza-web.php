@@ -381,6 +381,27 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       if (nearBottom || event.from === self) feedPane.scrollTop = feedPane.scrollHeight;
     } else if (event.from !== self) unread.set(id, (unread.get(id) || 0) + 1);
   }
+  const roomTitle = document.title;
+  let titleTimer, unreadTitleCount = 0, titleOffset = 0, inboxReady = false;
+  function showTitleAlert(count) {
+    unreadTitleCount += count;
+    titleOffset = 0;
+    if (titleTimer) clearInterval(titleTimer);
+    const banner = 'New msg (' + unreadTitleCount + ') · ' + roomTitle + ' · ';
+    const characters = Array.from(banner);
+    const rotate = () => {
+      document.title = characters.slice(titleOffset).concat(characters.slice(0,titleOffset)).join('');
+      titleOffset = (titleOffset + 1) % characters.length;
+    };
+    rotate();
+    titleTimer = setInterval(rotate, 450);
+  }
+  function clearTitleAlert() {
+    clearInterval(titleTimer);
+    titleTimer = undefined;
+    unreadTitleCount = 0;
+    document.title = roomTitle;
+  }
   async function refresh() {
     clearTimeout(timer);
     if (!key || polling || leaving) return;
@@ -392,7 +413,9 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       invite ||= data.invite;
       get('shareRoom').hidden = !invite;
       updateMembers(data.members);
+      let newMessages = 0;
       for (const event of data.events) {
+        if (event.id > cursor && (event.kind === 'service' || (event.kind === 'text' && event.from !== self))) newMessages++;
         cursor = Math.max(cursor, event.id);
         if (event.kind === 'service') {
           remember({...event,notice:serviceNotice(event)});
@@ -402,6 +425,8 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
         remember(event);
         if (event.from !== self) send('receipt',{id:event.id}).catch(()=>{});
       }
+      if (inboxReady && document.hidden && newMessages) showTitleAlert(newMessages);
+      inboxReady = true;
       updateButtons();
       if (failed || status.textContent === 'Connessione in corso…') status.textContent = 'Connesso alla stanza.';
       failed = false;
@@ -422,6 +447,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     try { sessionStorage.setItem(storageKey,JSON.stringify({invite,key})); } catch {}
   }
   function closeRoom(message) {
+    clearTitleAlert();
     try { sessionStorage.removeItem(storageKey); } catch {}
     clearTimeout(timer);
     key = null;
@@ -457,6 +483,8 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     }
   });
   function openRoom() {
+    inboxReady = false;
+    clearTitleAlert();
     cursor = 0;
     history.clear(); drafts.clear(); unread.clear();
     memberSignature = '';
@@ -469,7 +497,12 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
   common.addEventListener('click', () => select('all'));
   previous.addEventListener('click', () => select('previous'));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      clearTitleAlert();
+      refresh();
+    }
+  });
   window.addEventListener('pageshow', refresh);
   window.addEventListener('online', refresh);
   message.addEventListener('input', () => {
