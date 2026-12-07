@@ -6,16 +6,19 @@ header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+$embedded = ($_GET['embedded'] ?? '') === '1';
+$ancestors = $embedded ? "'self'" : "'none'";
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors $ancestors; form-action 'none'");
+$channelTitle = $valid ? ('#' . ltrim($title ?? 'AppArecchio','#')) : 'Stanza AppArecchio';
 ?><!doctype html>
 <html lang="it">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stanza AppArecchio · ShiduLab</title>
+<title><?= htmlspecialchars($valid ? "ShiduLab $channelTitle" : "Stanza AppArecchio · ShiduLab",ENT_QUOTES,"UTF-8") ?></title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <style nonce="<?=$nonce?>">
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#d4e9e7;--panel:#172326;--line:#35565a;--accent:#8ae5e6}
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#b8e3dc;--panel:#172326;--line:#35565a;--accent:#8ae5e6}
 *{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,78rem);margin:clamp(.65rem,3vh,2rem) auto}
 h1,h2{line-height:1.2;color:var(--accent);margin:0}h1{font-size:clamp(1.5rem,4vw,2.2rem)}h2{font-size:1.06rem}
 .room-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem}#shareRoom{white-space:nowrap}#manualShare{width:min(92vw,32rem);background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:.65rem;padding:1rem}#manualShare::backdrop{background:#081012b8}#manualShare p{margin:.4rem 0}#manualShare button{margin-top:.7rem}aside{padding-bottom:3.5rem}
@@ -27,7 +30,7 @@ h1,h2{line-height:1.2;color:var(--accent);margin:0}h1{font-size:clamp(1.5rem,4vw
 input,textarea,button{font:inherit;border:1px solid #51777b;border-radius:.35rem;padding:.5rem .65rem}
 input,textarea{min-width:0;width:100%;background:#101719;color:inherit}textarea{resize:vertical;min-height:3rem;max-height:8rem}
 button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}button:disabled{opacity:.55;cursor:default}
-:focus-visible{outline:2px solid #92fafa;outline-offset:3px}[hidden]{display:none!important}
+:focus-visible{outline:2px solid #88ded4;outline-offset:3px}[hidden]{display:none!important}
 #room{display:grid;grid-template-columns:minmax(0,1fr) minmax(11rem,16rem);height:clamp(19rem,calc(100dvh - 7rem),52rem);border:1px solid var(--line);border-radius:.65rem;overflow:hidden;background:var(--panel)}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}
 .bar{padding:.7rem .85rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -35,6 +38,7 @@ button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}but
 #empty{margin:.2rem 0;color:#a9c7c5}#feed,#members{list-style:none;margin:0;padding:0}
 #feed li{display:grid;grid-template-columns:3.4rem minmax(5rem,8.5rem) minmax(0,1fr);align-items:baseline;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #23373a;overflow-wrap:anywhere}
 #feed time{color:#9eb9b7;font: .78rem ui-monospace,monospace}#feed strong{color:var(--accent)}#feed span{white-space:pre-wrap}#feed .presence{display:block;color:#a9c7c5;font-style:italic;padding:.25rem 0}
+#feed a{color:var(--accent);text-decoration:underline}
 #messageForm{display:flex;gap:.55rem;padding:.65rem .85rem;border-top:1px solid var(--line);align-items:center}
 aside{min-height:0;overflow:auto;border-inline-start:1px solid var(--line)}
 nav{padding:.6rem}nav h2{margin:.75rem .5rem .35rem}nav button{display:block;width:100%;text-align:start;background:transparent;color:inherit;border-color:transparent;font-weight:600;overflow-wrap:anywhere}
@@ -44,13 +48,14 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   .bar,#feedPane,#messageForm{padding:.5rem}nav{padding:.25rem}nav h2{font-size:.82rem;margin-inline:.3rem}nav button{font-size:.84rem;padding:.35rem}
   #feed li{grid-template-columns:2.8rem minmax(0,1fr);gap:.1rem .3rem}#feed span{grid-column:2}#messageForm button{padding-inline:.45rem}
 }
-#feed a{color:var(--accent);text-decoration:underline}
+button{appearance:none}::placeholder{color:#93b5b0}
+#status a{color:var(--accent)}
 </style>
 <script type="module" src="https://www.shidulab.org/panoramio.js?v=1.5"></script>
 </head>
 <body>
 <main>
-<header class="room-header"><h1><?= htmlspecialchars($title ?? "Stanza AppArecchio",ENT_QUOTES,"UTF-8") ?></h1>
+<header class="room-header"><h1><?= htmlspecialchars($channelTitle,ENT_QUOTES,"UTF-8") ?></h1>
 <?php if ($valid): ?><div><button id="shareRoom" type="button">Invita</button> <button id="leaveRoom" type="button" hidden>Esci dalla stanza</button></div><?php endif; ?>
 </header>
 <?php if (!$valid): ?>
@@ -92,7 +97,12 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   const params = new URL(location.href).searchParams;
   let invite = params.get('invito') || params.get('stanza');
   const adminRoom = params.get('operatore');
-  const chan = <?=json_encode($valid ? ltrim(($title ?? 'AppArecchio'), '#') : null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
+  const chan = <?=json_encode($valid ? ltrim($channelTitle, '#') : null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
+  const embedded = window.parent !== window;
+  const channelTitle = <?=json_encode($channelTitle, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
+  const signal = (type, data = {}) => {
+    if (embedded) window.parent.postMessage({type, ...data}, location.origin);
+  };
   const slot = name => 'apparecchio-chan-invite:' + name;
   <?php if (!$valid): ?>
   if (<?=!empty($resumeChan) ? 'true' : 'false'?>) {
@@ -107,13 +117,19 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
   return;
   <?php endif; ?>
+  if (!embedded && (invite || adminRoom)) {
+    const workspace = new URL('index.php', location.href);
+    workspace.searchParams.set('action','jirc');
+    if (adminRoom) workspace.searchParams.set('operatore',adminRoom);
+    else {
+      if (chan) workspace.searchParams.set('Chan',chan);
+      workspace.searchParams.set('invito',invite);
+    }
+    location.replace(workspace.href);
+    return;
+  }
   if (invite && chan && !adminRoom) {
-    try {
-      sessionStorage.setItem(slot(chan), invite);
-      const clean = new URL('index.php', location.href);
-      clean.searchParams.set('Chan', chan);
-      window.history.replaceState(null, '', clean);
-    } catch {}
+    try { sessionStorage.setItem(slot(chan), invite); } catch {}
   }
   const get = id => document.getElementById(id);
   get('shareRoom').addEventListener('click', async () => {
@@ -168,7 +184,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   }
 
   function threadName(id) {
-    if (id === 'all') return 'Chat comune';
+    if (id === 'all') return channelTitle;
     if (id === 'previous') return 'Messaggi precedenti';
     return names.get(id) || 'Partecipante';
   }
@@ -245,7 +261,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     }
   });
   function participantName(person) {
-    return person.role === 'admin' || person.role === 'operator' ? '@' + person.name : person.name;
+    return (person.role === 'admin' || person.role === 'operator' ? '@' : '+') + person.name.replace(/^[@+]+/, '');
   }
   function updateMembers(people) {
     const signature = JSON.stringify(people);
@@ -299,7 +315,6 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     if (action === 'ping-timeout') {
       return "☼ " + actor + " ha lasciato la stanza [Reason] 'Server Ping timeout' " + noticeTime.format(time) + " ☼";
     }
-
     if (action === 'join' || action === 'leave') {
       return '☼ ' + actor + (action === 'join' ? ' Join ' : ' Leave ') + room + ', ' + noticeTime.format(time) + ' ☼';
     }
@@ -310,6 +325,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
         + ' [' + noticeTime.format(time) + '] ☼';
     }
     if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore ☼';
+    if (action === 'topic') return '☼ ' + actor + ' ha impostato il topic: ' + target + ' ☼';
     return '☼ ' + actor + ' ' + action + ' ' + target + ' ☼';
   }
   function appendMessageText(container, value) {
@@ -417,6 +433,8 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       invite ||= data.invite;
       get('shareRoom').hidden = !invite;
       updateMembers(data.members);
+      signal('jirc-members', {title:channelTitle, nick:names.get(self), people:data.members
+        .filter(person => person.online !== false).map(participantName)});
       let newMessages = 0;
       for (const event of data.events) {
         if (event.id > cursor && (event.kind === 'service' || (event.kind === 'text' && event.from !== self))) newMessages++;
@@ -430,13 +448,24 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
         if (event.from !== self) send('receipt',{id:event.id}).catch(()=>{});
       }
       if (inboxReady && document.hidden && newMessages) showTitleAlert(newMessages);
+      if (inboxReady && newMessages) signal('jirc-unread', {count:newMessages});
       inboxReady = true;
       updateButtons();
       if (failed || status.textContent === 'Connessione in corso…') status.textContent = 'Connesso alla stanza.';
       failed = false;
     } catch (error) {
       if (!key || leaving) return;
-      if (error.message === '403' || error.message === '451') {
+      if (adminRoom && error.message === '403') {
+        if (!status.querySelector('a')) {
+          const login = document.createElement('a');
+          login.href = '?action=jirc-login';
+          login.target = '_blank';
+          login.rel = 'noopener';
+          login.textContent = 'Accedi di nuovo';
+          status.replaceChildren('Sessione operatore scaduta. ',login,'. La stanza resta aperta.');
+        }
+        failed = true;
+      } else if (error.message === '403' || error.message === '451') {
         closeRoom(error.message === '451' ? 'Accesso bloccato in questa stanza.' : 'Sessione terminata.');
       } else {
         failed = true;
@@ -444,13 +473,14 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
       }
     } finally {
       polling = false;
-      if (key) timer = setTimeout(refresh, 1800);
+      if (key) timer = setTimeout(refresh, status.querySelector('a') ? 5000 : 1800);
     }
   }
   function storeKey() {
     try { sessionStorage.setItem(storageKey,JSON.stringify({invite,key})); } catch {}
   }
   function closeRoom(message) {
+    signal('jirc-closed');
     clearTitleAlert();
     try { sessionStorage.removeItem(storageKey); } catch {}
     clearTimeout(timer);
@@ -478,7 +508,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     try {
       await send('jirc-leave',{});
       closeRoom('Sei uscito dalla stanza.');
-      if (adminRoom) location.assign('?action=jirc-operator');
+      if (adminRoom && !embedded) location.assign('?action=jirc-operator');
     } catch {
       status.textContent = 'Uscita non riuscita. Riprova.';
     } finally {
@@ -538,8 +568,43 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     event.preventDefault();
     const text = message.value.trim(), to = active;
     if (!key || !text || sending || to === 'previous') return;
+    const [verb] = text.split(/\s+/,1);
+    const localCommand = verb.toLowerCase();
+    if (['/query','/names','/part','/invite','/help'].includes(localCommand)) {
+      drafts.delete(to); message.value = '';
+      if (localCommand === '/query') {
+        const nick = text.slice(verb.length).trim().toLowerCase();
+        const id = [...buttons.keys()].find(id => threadName(id).replace(/^[@+]/,'').toLowerCase() === nick.replace(/^[@+]/,''));
+        if (id) select(id);
+        else status.textContent = 'Nickname assente. Usa /query +nick.';
+      }
+      if (localCommand === '/names') {
+        status.textContent = [...names].filter(([id]) => id === self || buttons.has(id)).map(([,name]) => name).join(', ');
+      }
+      if (localCommand === '/part') get('leaveRoom').click();
+      if (localCommand === '/invite') get('shareRoom').click();
+      if (localCommand === '/help') {
+        const role = names.get(self);
+        status.textContent = 'Comandi: /query, /msg, /names, /part, /invite, /topic.'
+          + (role?.startsWith('@') ? ' Operatori: /kick, /ban, /kb, /op, /mute, /unmute.' : '')
+          + (adminRoom ? ' jircOp: /whois, /permban.' : '');
+      }
+      return;
+    }
+    let delivery = {to,value:text};
+    if (localCommand === '/msg') {
+      const input = text.slice(verb.length).trim();
+      const typed = input.replace(/^[@+]/,'');
+      const options = [...buttons.keys()].map(id => ({id,nick:threadName(id).replace(/^[@+]/,'')}))
+        .sort((a,b) => b.nick.length - a.nick.length);
+      const recipient = options.find(person => typed.slice(0,person.nick.length).toLowerCase() === person.nick.toLowerCase()
+        && /\s/.test(typed.charAt(person.nick.length)));
+      const value = recipient && typed.slice(recipient.nick.length).trim();
+      if (!value) { status.textContent = 'Usa /msg +nick messaggio con un nickname presente.'; return; }
+      delivery = {to:recipient.id,value};
+    }
     const button = form.querySelector('button');
-    const command = text.startsWith('/');
+    const command = text.startsWith('/') && localCommand !== '/msg';
     const existing = drafts.get(to);
     const draft = existing?.text.trim() === text ? existing : {text};
     draft.nonce ||= crypto.randomUUID();
@@ -548,13 +613,15 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     button.disabled = true;
     try {
       const result = command ? await send('jirc-command',{line:text})
-        : await send('send', {kind:'text', value:text, to, nonce:draft.nonce});
+        : await send('send', {kind:'text', ...delivery, nonce:draft.nonce});
       if (drafts.get(to) === draft) {
         drafts.delete(to);
         if (active === to) message.value = '';
       }
       if (command && result.whois) showWhois(result.whois);
-      status.textContent = command ? 'Comando eseguito.' : 'Connesso alla stanza.';
+      if (localCommand === '/msg') select(delivery.to);
+      status.textContent = typeof result.topic === 'string' ? (result.topic || 'Nessun topic impostato.')
+        : command ? 'Comando eseguito.' : 'Connesso alla stanza.';
       refresh();
     } catch (error) {
       if (command) {

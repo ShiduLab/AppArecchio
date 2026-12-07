@@ -6,11 +6,20 @@ function jircGloballyBanned(PDO $db, string $address): bool {
 }
 
 function jircCommand(PDO $db, array &$rooms, string $roomId, string $self, mixed $raw, int $now): array {
-    if (!is_string($raw) || strlen($raw) > 1024
-        || !preg_match('~^/(kick|ban|op|whois|mute|permban)[ \t]+([+@]?)([^\r\n]+)$~iD',trim($raw),$match)) fail(400);
+    if (!is_string($raw) || strlen($raw) > 1024) fail(400);
     $room = &$rooms[$roomId];
     $actor = $room['members'][$self];
+    if (preg_match('~^/topic(?:[ \t]+(.+))?$~iD',trim($raw),$topic)) {
+        if (!isset($topic[1])) return ['topic'=>$room['topic'] ?? ''];
+        if (!in_array($actor['role'] ?? '', ['operator','admin'],true)) fail(403);
+        if (!preg_match('/^[^\p{C}]{1,250}$/uD',$topic[1])) fail(400);
+        $room['topic'] = $topic[1];
+        jircNotice($room,'topic',jircDisplayName($actor),$topic[1],$now);
+        return ['topic'=>$room['topic']];
+    }
+    if (!preg_match('~^/(kick|ban|kb|op|whois|mute|unmute|permban)[ \t]+([+@]?)([^\r\n]+)$~iD',trim($raw),$match)) fail(400);
     $kind = strtolower($match[1]);
+    if ($kind === 'kb') $kind = 'ban';
     $adminOnly = $kind === 'whois' || $kind === 'permban';
     if ($adminOnly ? (($actor['role'] ?? '') !== 'admin' || !jircSignedIn())
                    : !in_array($actor['role'] ?? '', ['operator','admin'],true)) fail(403);
