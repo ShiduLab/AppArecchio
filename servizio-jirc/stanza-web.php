@@ -434,7 +434,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
       get('shareRoom').hidden = !invite;
       updateMembers(data.members);
       signal('jirc-members', {title:channelTitle, nick:names.get(self), people:data.members
-        .filter(person => person.online !== false).map(participantName)});
+        .filter(person => person.online !== false).map(participantName),
+        role:data.members.find(person => person.id === self)?.role});
       let newMessages = 0;
       for (const event of data.events) {
         if (event.id > cursor && (event.kind === 'service' || (event.kind === 'text' && event.from !== self))) newMessages++;
@@ -530,6 +531,18 @@ button{appearance:none}::placeholder{color:#93b5b0}
     refresh();
   }
   common.addEventListener('click', () => select('all'));
+  window.addEventListener('message', async event => {
+    if (!embedded || event.origin !== location.origin || event.source !== window.parent
+      || event.data?.type !== 'jirc-terminal-command' || typeof event.data.line !== 'string') return;
+    try {
+      if (!key) throw new Error('403');
+      const result = await send('jirc-command',{line:event.data.line});
+      signal('jirc-terminal-result',{request:event.data.request,result});
+      refresh();
+    } catch (error) {
+      signal('jirc-terminal-result',{request:event.data.request,error:error.message});
+    }
+  });
   previous.addEventListener('click', () => select('previous'));
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
@@ -558,6 +571,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     status.textContent = 'Connessione in corso…';
     try {
       key = (await send('join',{invite,name})).key;
+      try { sessionStorage.setItem('jircnet-nick',name); } catch {}
       storeKey();
       openRoom();
     } catch (error) {
@@ -570,6 +584,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!key || !text || sending || to === 'previous') return;
     const [verb] = text.split(/\s+/,1);
     const localCommand = verb.toLowerCase();
+    if (embedded && (localCommand === '/join' || (
+      ['/kick','/op','/ban','/kb','/mute','/unmute','/whois','/permban','/topic'].includes(localCommand)
+      && /\s#[^\s]+/.test(text)))) {
+      drafts.delete(to); message.value = '';
+      signal('jirc-terminal-command',{line:text});
+      status.textContent = 'Comando inviato alla scheda Server.';
+      return;
+    }
     if (['/query','/names','/part','/invite','/help'].includes(localCommand)) {
       drafts.delete(to); message.value = '';
       if (localCommand === '/query') {
@@ -656,7 +678,13 @@ button{appearance:none}::placeholder{color:#93b5b0}
       openRoom();
     }
   } catch {}
-  if (!key) restoreRoom();
+  if (!key) restoreRoom().then(() => {
+    if (!embedded || key || params.get('autoJoin') !== '1') return;
+    try {
+      const savedNick = sessionStorage.getItem('jircnet-nick');
+      if (savedNick) { get('nickname').value = savedNick; join.requestSubmit(); }
+    } catch {}
+  });
 })();
 </script>
 <?php endif;?>

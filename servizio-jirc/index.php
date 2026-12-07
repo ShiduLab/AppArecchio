@@ -77,6 +77,23 @@ function valueOf(string $kind, mixed $value): mixed {
 }
 
 function apply(PDO $db, array &$rooms, string $action, array $body, int $now): array {
+    if ($action === 'jirc-join-channel') {
+        if (jircGloballyBanned($db,jircIp())) fail(451);
+        $name = $body['chan'] ?? null;
+        if (!is_string($name) || !preg_match('/^#[^#\p{C}@]{1,49}$/uD',$name) || trim(substr($name,1)) === '') fail(400);
+        $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
+            && preg_match('~^'.preg_quote($name,'~').'$~iuD','#'.ltrim($room['title'],'#')));
+        if (!$matches) {
+            $created = jircNew($rooms,['title'=>$name],$now);
+            if (($body['public'] ?? false) === true) $rooms[digest($created['invite'])]['public'] = true;
+            return $created + ['state'=>'created'];
+        }
+        $room = reset($matches);
+        if (count($matches) !== 1 || empty($room['public']) || !validToken($room['invite'] ?? null)) {
+            return ['state'=>'invite','chan'=>ltrim($name,'#')];
+        }
+        return ['state'=>'public','chan'=>ltrim($room['title'],'#'),'invite'=>$room['invite']];
+    }
     if ($action === 'jirc-chans') {
         $names = [];
         foreach ($rooms as $room) {
@@ -333,7 +350,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
 if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);

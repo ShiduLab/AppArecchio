@@ -11,27 +11,34 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; 
 <style nonce="<?=$nonce?>">
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#b8e3dc;--accent:#8ae5e6}
 body{margin:0}main{max-width:90rem;margin:auto;padding:.65rem;box-sizing:border-box}
+#landing{max-width:40rem;margin:3rem auto;padding:1rem;background:#172326;border:1px solid #35565a;border-radius:.6rem}
 [hidden]{display:none!important}h1,h2{color:var(--accent);margin:.35rem 0}h1{font-size:1.55rem}h2{font-size:1.15rem}
 nav{display:flex;gap:.35rem;overflow:auto;padding:.3rem .1rem;margin-bottom:.6rem}nav button{white-space:nowrap}
 button,input{font:inherit;color:inherit;background:#17282b;border:1px solid #527c7e;border-radius:.4rem;padding:.45rem .65rem}
 button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046;color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent)}
-#server{max-width:48rem;padding:1rem;background:#172326;border:1px solid #35565a;border-radius:.6rem}
+#server{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:20rem;height:calc(100dvh - 5rem);background:#0b1113;border:1px solid #35565a;border-radius:.4rem;font:1rem/1.5 ui-monospace,Consolas,monospace}
+#consoleHead{padding:.45rem .8rem;border-bottom:1px solid #35565a}#consoleHead p{margin:0}
+#terminal{overflow:auto;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#terminal div{min-height:1.5em}#terminal .input{color:var(--accent)}
+#command{border-top:1px solid #35565a;padding:.45rem .8rem;margin:0;align-items:center}
+#command input{background:#0b1113}dialog{background:#172326;color:inherit;border:1px solid #527c7e;border-radius:.4rem}
 form{display:flex;gap:.5rem;flex-wrap:wrap;margin:.65rem 0}form input{flex:1;min-width:9rem}
 iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
-#active button{padding:.1rem .5rem}#active li,#joined li{margin:.25rem 0}#status{min-height:1.5em}
+#terminal button{padding:0 .4rem}
 </style></head>
 <body><main>
+<section id="landing" hidden><h1>jIRCNET</h1><p>Prima connessione a jirc.shidulab.org</p>
+<form id="connect"><input id="firstNick" aria-label="Nickname" autocomplete="nickname" maxlength="50" required><button>Connetti</button></form>
+<a href="?action=jirc-login">J IRC Operator</a></section>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
 <section id="server" role="tabpanel" aria-labelledby="serverTab">
-<h1>jIRCNET</h1>
-<p id="identity">Server jirc.shidulab.org · Scegli un nickname entrando in un canale.</p>
-<h2>Stanze aperte</h2><ul id="joined"></ul>
-<form id="command"><input id="line" aria-label="Comando Server" placeholder="/chans" required><button>Esegui</button></form>
-<ul id="active" aria-label="Canali attivi" hidden></ul>
-<form id="create"><input id="title" aria-label="Nome del canale" placeholder="#NomeCanale" maxlength="50" required><button>Crea canale</button></form>
-<form id="joinInvite"><input id="invite" type="url" aria-label="Link di invito" placeholder="Incolla un link di invito" required><button>Apri invito</button></form>
-<p id="status" role="status"></p><a href="?action=jirc-login">J IRC Operator</a>
+<header id="consoleHead"><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p></header>
+<div id="terminal" role="log" aria-label="Terminale Server" tabindex="0"></div>
+<form id="command"><span aria-hidden="true">&gt;</span><input id="line" aria-label="Comando Server" placeholder="/help" maxlength="1024" autocomplete="off" spellcheck="false" required><button>Invia</button></form>
+<dialog id="inviteDialog" aria-labelledby="inviteTitle"><h2 id="inviteTitle">Stanza a invito</h2>
+<form id="joinInvite"><input id="invite" type="url" aria-label="Link di invito" placeholder="Incolla il link di invito" required><button>Apri invito</button><button id="cancelInvite" type="button">Annulla</button></form>
+<p id="inviteStatus" role="status"></p></dialog>
 </section>
 <div id="channels"></div>
 </main><script nonce="<?=$nonce?>">
@@ -40,9 +47,34 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   const endpoint = new URL('index.php',location.href);
   const sessionKey = 'jircnet-workspace-v1';
   const rooms = new Map();
-  const status = get('status');
+  const terminal = get('terminal'), pending = new Map(), commandHistory = [];
+  let historyIndex = 0, expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
   const defaultTitle = document.title;
+  get('connect').addEventListener('submit',event => {
+    event.preventDefault();
+    const name = get('firstNick').value.trim();
+    if (!name || /[@\p{C}]/u.test(name)) { get('firstNick').focus(); return; }
+    try { sessionStorage.setItem('jircnet-nick',name); } catch {}
+    nick = name;
+    get('landing').hidden = true; get('tabs').hidden = false;
+    write('Nick scelto: ' + name);
+    select('server');
+    get('line').focus();
+  });
+  function write(value, input = false, channel = false) {
+    const row = document.createElement('div');
+    if (input) row.className = 'input';
+    if (channel) {
+      const link = document.createElement('button');
+      link.type = 'button'; link.textContent = value;
+      link.addEventListener('click',() => execute('/join ' + value));
+      row.append(link);
+    } else row.textContent = value;
+    terminal.append(row);
+    if (terminal.childElementCount > 300) terminal.firstElementChild.remove();
+    terminal.scrollTop = terminal.scrollHeight;
+  }
   async function post(action, body) {
     const url = new URL(endpoint);
     url.searchParams.set('action',action);
@@ -78,14 +110,9 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       room.button.setAttribute('aria-selected',String(selected === id));
       room.button.textContent = room.title + (room.unread ? ' (' + room.unread + ')' : '');
       room.frame.title = room.title;
-      const item = document.createElement('li');
-      const link = document.createElement('button');
-      link.type = 'button'; link.textContent = room.title;
-      link.addEventListener('click',() => select(id));
-      item.append(link, ' ' + (room.people.length ? room.people.join(', ') : 'In attesa di ingresso'));
-      list.push(item);
+      if (room.people.length) list.push(room.title + ' [' + room.people.join(', ') + ']');
     }
-    get('joined').replaceChildren(...list);
+    get('joined').textContent = 'Stanze aperte: ' + (list.join(' · ') || 'nessuna');
   }
   function select(id) {
     selected = id;
@@ -98,31 +125,35 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     window.history.replaceState(null,'',url);
     render(); updateTitle();
   }
-  function open(raw, focus = true) {
+  function open(raw, focus = true, expected = '', autoJoin = false) {
     const incoming = new URL(raw,endpoint);
     const allowedPath = incoming.pathname === endpoint.pathname || incoming.pathname === new URL('invito',endpoint).pathname;
     if (incoming.origin !== endpoint.origin || !allowedPath) throw new Error('Invito non valido');
     const params = incoming.searchParams;
     const admin = params.get('operatore');
     const invite = params.get('invito') || params.get('stanza');
-    if (admin ? !/^[a-f0-9]{64}$/.test(admin) : !/^[a-f0-9]{48}$/.test(invite || '')) throw new Error('Invito non valido');
+    if (admin ? (expected || !/^[a-f0-9]{64}$/.test(admin)) : !/^[a-f0-9]{48}$/.test(invite || '')) throw new Error('Invito non valido');
+    if (expected && params.get('Chan') && params.get('Chan').toLowerCase() !== expected.toLowerCase()) throw new Error('Invito per un altro canale');
     const id = admin || invite;
     if (rooms.has(id)) { if (focus) select(id); return; }
     const url = new URL(endpoint);
     if (admin) url.searchParams.set('operatore',admin);
     else {
       if (params.get('Chan')) url.searchParams.set('Chan',params.get('Chan'));
+      else if (expected) url.searchParams.set('Chan',expected);
       url.searchParams.set('invito',invite);
     }
     const frameUrl = new URL(url);
     frameUrl.searchParams.set('embedded','1');
+    if (autoJoin) frameUrl.searchParams.set('autoJoin','1');
     const button = document.createElement('button'), panel = document.createElement('section'), frame = document.createElement('iframe');
     button.id = 'channelTab' + ++serial; panel.id = 'channelPanel' + serial;
     button.setAttribute('role','tab'); button.setAttribute('aria-controls',panel.id);
     panel.setAttribute('role','tabpanel'); panel.setAttribute('aria-labelledby',button.id);
     panel.append(frame); get('channels').append(panel); get('tabs').append(button);
     button.addEventListener('click',() => select(id));
-    rooms.set(id,{url,frame,panel,button,title:params.get('Chan') ? '#' + params.get('Chan') : 'Canale',people:[],unread:0});
+    const chan = url.searchParams.get('Chan');
+    rooms.set(id,{url,frame,panel,button,title:chan ? '#' + chan : 'Canale',people:[],unread:0});
     frame.src = frameUrl.href;
     save();
     if (focus) select(id);
@@ -133,9 +164,26 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     if (!room || !event.data) return;
     const data = event.data;
     if (data.type === 'jirc-members') {
+      if (!room.people.length && data.nick) write(data.nick + ' connesso a ' + data.title + ' su jirc.shidulab.org');
       room.title = data.title; room.people = data.people; nick = data.nick || nick;
+      room.role = data.role;
     } else if (data.type === 'jirc-closed') {
       room.people = [];
+      room.role = null;
+    } else if (data.type === 'jirc-terminal-command') {
+      execute(data.line);
+    } else if (data.type === 'jirc-terminal-result') {
+      const request = pending.get(data.request);
+      if (!request || request.room !== room) return;
+      pending.delete(data.request);
+      clearTimeout(request.timer);
+      const result = data.result || {};
+      if (data.error) write(room.title + ' · ' + ({
+        400:'Comando o argomenti non validi.',403:'Permesso negato.',404:'Nickname assente.',409:'Operazione non disponibile.'
+      })[data.error]);
+      else if (result.whois) write(room.title + ' · ' + JSON.stringify(result.whois,null,2));
+      else if (typeof result.topic === 'string') write(room.title + ' · ' + (result.topic || 'Nessun topic impostato.'));
+      else write(room.title + ' · Comando eseguito.');
     } else if (data.type === 'jirc-unread' && (document.hidden || rooms.get(selected) !== room)) {
       room.unread += data.count; updateTitle();
     }
@@ -151,43 +199,74 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     const next = controls[(index + step + controls.length) % controls.length];
     next.focus(); next.click();
   });
-  get('create').addEventListener('submit',async event => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
-    try {
-      const {invite,chan} = await post('jirc-create',{title:get('title').value.trim()});
-      const url = new URL(endpoint);
-      url.searchParams.set('Chan',chan); url.searchParams.set('invito',invite);
-      open(url); event.target.reset(); status.textContent = 'Canale creato.';
-    } catch { status.textContent = 'Creazione del canale non riuscita.'; }
-    finally { button.disabled = false; }
-  });
+  function requestInvite(chan) {
+    expectedInvite = chan;
+    get('inviteTitle').textContent = '#' + chan + ' · Stanza a invito';
+    get('inviteStatus').textContent = '';
+    get('joinInvite').reset();
+    if (!get('inviteDialog').open) get('inviteDialog').showModal();
+  }
+  get('cancelInvite').addEventListener('click',() => get('inviteDialog').close());
   get('joinInvite').addEventListener('submit',event => {
     event.preventDefault();
-    try { open(get('invite').value.trim()); event.target.reset(); status.textContent = ''; }
-    catch { status.textContent = 'Inserisci un link di invito jIRCNET valido.'; }
+    try { open(get('invite').value.trim(),true,expectedInvite,true); get('inviteDialog').close(); }
+    catch { get('inviteStatus').textContent = 'Inserisci un link valido per il canale richiesto.'; }
   });
-  get('command').addEventListener('submit',async event => {
-    event.preventDefault();
-    const line = get('line').value.trim().toLowerCase();
-    if (line === '/help') {
-      status.textContent = '/chans elenca i canali attivi. Per entrare in un canale, apri il suo invito.';
+  async function execute(line, echo = true) {
+    if (typeof line !== 'string' || !line.startsWith('/') || line.length > 1024) return;
+    if (echo) write('> ' + line,true);
+    const [verb] = line.split(/\s+/,1), command = verb.toLowerCase(), args = line.slice(verb.length).trim();
+    if (command === '/help') {
+      write('/join #chan  /join #chan +public  /chans  /names');
+      if ([...rooms.values()].some(room => ['admin','operator'].includes(room.role))) write('/kick +nick #chan [motivo]  /op +nick #chan  /ban +nick #chan  /mute +nick #chan  /unmute +nick #chan');
+      if ([...rooms.values()].some(room => room.role === 'admin')) write('/whois +nick #chan  /permban +nick #chan');
       return;
     }
-    if (line !== '/chans' && line !== '/list') { status.textContent = 'Comando Server sconosciuto. Usa /help.'; return; }
+    if (command === '/names') { write(get('joined').textContent); return; }
     try {
-      const {chans} = await post('jirc-chans',{});
-      get('active').replaceChildren(...chans.map(name => {
-        const row = document.createElement('li'), button = document.createElement('button');
-        button.textContent = name;
-        button.addEventListener('click',() => { status.textContent = name + ' è una stanza a invito.'; get('invite').focus(); });
-        row.append(button); return row;
-      }));
-      get('active').hidden = !chans.length;
-      status.textContent = chans.length ? 'Canali attivi' : 'Nessun canale attivo.';
-      event.target.reset();
-    } catch { status.textContent = 'Elenco dei canali non disponibile.'; }
+      if (command === '/chans' || command === '/list') {
+        const {chans} = await post('jirc-chans',{});
+        if (!chans.length) write('Nessun canale attivo.');
+        for (const chan of chans) write(chan,false,true);
+      } else if (command === '/join') {
+        const isPublic = /\s+\+public$/i.test(args), name = args.replace(/\s+\+public$/i,'');
+        if (!/^#\S/.test(name)) { write('Uso: /join #chan'); return; }
+        const existing = [...rooms].find(([,room]) => room.title.toLowerCase() === name.toLowerCase());
+        if (existing) { select(existing[0]); return; }
+        const result = await post('jirc-join-channel',{chan:name,public:isPublic});
+        if (result.state === 'invite') { write(name + ' è una stanza a invito.'); requestInvite(result.chan); return; }
+        const url = new URL(endpoint);
+        url.searchParams.set('Chan',result.chan); url.searchParams.set('invito',result.invite);
+        if (result.state === 'created') write('Creato #' + result.chan);
+        open(url,true,'',true);
+      } else if (['/kick','/op','/ban','/kb','/mute','/unmute','/whois','/permban','/topic'].includes(command)) {
+        const candidates = [...rooms.values()].filter(room => room.role);
+        const target = candidates.map(room => {
+          const escaped = room.title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+          return {room,match:new RegExp('(?:^|\\s)'+escaped+'(?=\\s|$)','i').exec(args)};
+        }).filter(item => item.match);
+        if (target.length !== 1) { write('Indica un solo canale in cui sei connesso: ' + command + ' +nick #chan'); return; }
+        const {room,match} = target[0], rest = (args.slice(0,match.index) + ' ' + args.slice(match.index+match[0].length)).trim();
+        const request = crypto.randomUUID();
+        const timer = setTimeout(() => { pending.delete(request); write(room.title + ' · Il server non ha risposto.'); },10000);
+        pending.set(request,{room,timer});
+        room.frame.contentWindow.postMessage({type:'jirc-terminal-command',line:(command+' '+rest).trim(),request},location.origin);
+      } else write('Comando Server sconosciuto. Usa /help.');
+    } catch (error) { write(error.message === '451' ? 'Accesso bloccato.' : 'Comando non riuscito.'); }
+  }
+  get('line').addEventListener('keydown',event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    historyIndex = Math.max(0,Math.min(commandHistory.length,historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
+    event.target.value = commandHistory[historyIndex] || '';
+  });
+  get('command').addEventListener('submit',event => {
+    event.preventDefault();
+    const line = get('line').value.trim();
+    if (!line.startsWith('/')) { write('Digita un comando che inizia con /.'); return; }
+    commandHistory.push(line); historyIndex = commandHistory.length;
+    event.target.reset();
+    execute(line);
   });
   const requested = new URL(location.href);
   try {
@@ -195,13 +274,22 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     for (const url of saved) { try { open(url,false); } catch {} }
   } catch {}
   if (requested.searchParams.has('invito') || requested.searchParams.has('operatore')) {
-    try { open(requested); } catch { status.textContent = 'Invito non valido.'; }
+    try { open(requested); } catch { write('Invito non valido.'); }
   } else if (requested.searchParams.has('Chan')) {
     const name = requested.searchParams.get('Chan');
     const room = [...rooms].find(([,item]) => item.url.searchParams.get('Chan') === name);
     if (room) select(room[0]);
-    else status.textContent = '#' + name + ' è una stanza a invito.';
+    else write('#' + name + ' è una stanza a invito.');
   }
+  write('Server jirc.shidulab.org');
+  write('Usa /join #chan per entrare o creare un canale. /help mostra i comandi.');
+  const login = document.createElement('a');
+  login.href = '?action=jirc-login'; login.textContent = 'J IRC Operator';
+  terminal.append(login);
   render();
+  try { nick ||= sessionStorage.getItem('jircnet-nick') || ''; } catch {}
+  if (!nick && !rooms.size && !requested.searchParams.has('Chan')) {
+    get('landing').hidden = false; get('tabs').hidden = true; get('server').hidden = true;
+  } else render();
 })();
 </script></body></html>
