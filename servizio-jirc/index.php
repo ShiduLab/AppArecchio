@@ -255,7 +255,22 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
             if (!array_diff($event['people'], $event['seen'])) $counts['delivered']++;
             if ($event['kind'] === 'audio' && !array_diff($event['people'], $event['played'])) $counts['played']++;
         }
-        return ['self'=>$self,'invite'=>$room['invite'] ?? null,'members'=>$members,'events'=>array_slice($events,0,4),'counts'=>$counts];
+        $page = array_slice($events,0,4);
+        foreach ($page as &$event) {
+            $reason = match ($event['action'] ?? '') {
+                'ping-timeout' => 'Server Ping timeout',
+                'leave' => 'Disconnected',
+                default => null,
+            };
+            if ($reason === null) continue;
+            $date = new DateTimeImmutable('@' . intdiv($event['time'],1000));
+            $event['serviceAction'] = $event['action'];
+            // Older chat tabs render service notices as actor, action and target.
+            $event['action'] = "ha lasciato la stanza: '$reason'";
+            $event['target'] = $date->setTimezone(new DateTimeZone('Europe/Rome'))->format('H:i:s d/m/y');
+        }
+        unset($event);
+        return ['self'=>$self,'invite'=>$room['invite'] ?? null,'members'=>$members,'events'=>$page,'counts'=>$counts];
     }
     fail(404);
 }
