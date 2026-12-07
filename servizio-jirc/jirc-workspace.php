@@ -26,6 +26,9 @@ button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046
 form{display:flex;gap:.5rem;flex-wrap:wrap;margin:.65rem 0}form input{flex:1;min-width:9rem}
 iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 #terminal button{padding:0 .4rem}
+#terminal table{border-collapse:collapse;white-space:normal;margin:.25rem 0 .45rem}
+#terminal th,#terminal td{padding:.15rem .8rem .15rem 0;text-align:start;vertical-align:top}
+#terminal td:last-child,#terminal th:last-child{text-align:end}
 </style></head>
 <body><main>
 <section id="landing" hidden><h1>jIRCNET</h1><p>Prima connessione a jirc.shidulab.org</p>
@@ -62,18 +65,36 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     select('server');
     get('line').focus();
   });
-  function write(value, input = false, channel = false) {
-    const row = document.createElement('div');
-    if (input) row.className = 'input';
-    if (channel) {
-      const link = document.createElement('button');
-      link.type = 'button'; link.textContent = value;
-      link.addEventListener('click',() => execute('/join ' + value));
-      row.append(link);
-    } else row.textContent = value;
+  function appendOutput(row) {
     terminal.append(row);
     if (terminal.childElementCount > 300) terminal.firstElementChild.remove();
     terminal.scrollTop = terminal.scrollHeight;
+  }
+  function write(value, input = false) {
+    const row = document.createElement('div');
+    if (input) row.className = 'input';
+    row.textContent = value;
+    appendOutput(row);
+  }
+  function writeChannels(channels) {
+    const table = document.createElement('table');
+    table.setAttribute('aria-label','Canali attivi');
+    const head = table.createTHead().insertRow();
+    for (const label of ['Canale','Topic','Utenti']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col'; cell.textContent = label;
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const {name,topic,users} of channels) {
+      const row = body.insertRow(), link = document.createElement('button');
+      link.type = 'button'; link.textContent = name;
+      link.addEventListener('click',() => execute('/join ' + name));
+      row.insertCell().append(link);
+      row.insertCell().textContent = topic || 'Nessun topic';
+      row.insertCell().textContent = users;
+    }
+    appendOutput(table);
   }
   async function post(action, body) {
     const url = new URL(endpoint);
@@ -225,9 +246,9 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     if (command === '/names') { write(get('joined').textContent); return; }
     try {
       if (command === '/chans' || command === '/list') {
-        const {chans} = await post('jirc-chans',{});
-        if (!chans.length) write('Nessun canale attivo.');
-        for (const chan of chans) write(chan,false,true);
+        const {details} = await post('jirc-chans',{});
+        if (details.length) writeChannels(details);
+        else write('Nessun canale attivo.');
       } else if (command === '/join') {
         const isPublic = /\s+\+public$/i.test(args), name = args.replace(/\s+\+public$/i,'');
         if (!/^#\S/.test(name)) { write('Uso: /join #chan'); return; }

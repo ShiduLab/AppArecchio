@@ -95,13 +95,14 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         return ['state'=>'public','chan'=>ltrim($room['title'],'#'),'invite'=>$room['invite']];
     }
     if ($action === 'jirc-chans') {
-        $names = [];
+        $channels = [];
         foreach ($rooms as $room) {
             if (!isset($room['title']) || !$room['members']) continue;
-            $names[] = '#' . ltrim($room['title'],'#');
+            $channels[] = ['name'=>'#' . ltrim($room['title'],'#'),
+                'topic'=>$room['topic'] ?? '', 'users'=>count($room['members'])];
         }
-        natcasesort($names);
-        return ['chans'=>array_values(array_unique($names))];
+        usort($channels,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
+        return ['chans'=>array_values(array_unique(array_column($channels,'name'))),'details'=>$channels];
     }
     if (in_array($action,['jirc-create','room','join','jirc-resume'],true) && jircGloballyBanned($db,jircIp())) fail(451);
     if ($action === 'jirc-create') return jircNew($rooms,$body,$now);
