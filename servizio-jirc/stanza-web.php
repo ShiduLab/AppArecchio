@@ -44,6 +44,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
   .bar,#feedPane,#messageForm{padding:.5rem}nav{padding:.25rem}nav h2{font-size:.82rem;margin-inline:.3rem}nav button{font-size:.84rem;padding:.35rem}
   #feed li{grid-template-columns:2.8rem minmax(0,1fr);gap:.1rem .3rem}#feed span{grid-column:2}#messageForm button{padding-inline:.45rem}
 }
+#feed a{color:var(--accent);text-decoration:underline}
 </style>
 <script type="module" src="https://www.shidulab.org/panoramio.js?v=1.5"></script>
 </head>
@@ -307,6 +308,30 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore ☼';
     return '☼ ' + actor + ' ' + action + ' ' + target + ' ☼';
   }
+  function appendMessageText(container, value) {
+    let cursor = 0;
+    for (const match of value.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"`]+/giu)) {
+      let address = match[0];
+      while (/[.,;:!?\])}’”]$/u.test(address)) {
+        const closing = address.at(-1), opening = {')':'(',']':'[','}':'{'}[closing];
+        if (opening && address.split(closing).length <= address.split(opening).length) break;
+        address = address.slice(0,-1);
+      }
+      let url;
+      try { url = new URL(/^www\./i.test(address) ? 'https://' + address : address); }
+      catch { continue; }
+      if (!['http:','https:'].includes(url.protocol)) continue;
+      container.append(value.slice(cursor,match.index));
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = address;
+      container.append(link);
+      cursor = match.index + address.length;
+    }
+    container.append(value.slice(cursor));
+  }
   function append(event) {
     const item = document.createElement('li');
     if (event.notice) {
@@ -322,7 +347,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     const author = document.createElement('strong');
     author.textContent = event.from === self ? 'Tu' : threadName(event.from);
     const text = document.createElement('span');
-    text.textContent = event.value;
+    appendMessageText(text,event.value);
     item.append(time, author, text);
     feed.append(item);
     empty.hidden = true;
