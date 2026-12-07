@@ -241,12 +241,17 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         open(url,true,'',true);
       } else if (['/kick','/op','/ban','/kb','/mute','/unmute','/whois','/permban','/topic'].includes(command)) {
         const candidates = [...rooms.values()].filter(room => room.role);
+        const channelStart = args.search(/(?:^|\s)#\S/);
         const target = candidates.map(room => {
           const escaped = room.title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
           return {room,match:new RegExp('(?:^|\\s)'+escaped+'(?=\\s|$)','i').exec(args)};
-        }).filter(item => item.match);
-        if (target.length !== 1) { write('Indica un solo canale in cui sei connesso: ' + command + ' +nick #chan'); return; }
-        const {room,match} = target[0], rest = (args.slice(0,match.index) + ' ' + args.slice(match.index+match[0].length)).trim();
+        }).filter(item => item.match?.index === channelStart).sort((a,b) => b.match[0].length-a.match[0].length);
+        const first = target[0], next = target[1];
+        if (!first || (next && next.match.index === first.match.index && next.match[0].length === first.match[0].length)) {
+          write('Indica un solo canale in cui sei connesso: ' + command + ' +nick #chan'); return;
+        }
+        const {room,match} = first;
+        const rest = [args.slice(0,match.index).trimEnd(),args.slice(match.index+match[0].length).trimStart()].filter(Boolean).join(' ');
         const request = crypto.randomUUID();
         const timer = setTimeout(() => { pending.delete(request); write(room.title + ' · Il server non ha risposto.'); },10000);
         pending.set(request,{room,timer});

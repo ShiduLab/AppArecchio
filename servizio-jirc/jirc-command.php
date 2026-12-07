@@ -33,7 +33,7 @@ function jircCommand(PDO $db, array &$rooms, string $roomId, string $self, mixed
         if ($match[2] !== '' && $match[2] !== $nick[0]) continue;
         $name = substr($nick,1);
         if ($name === '') continue;
-        $suffix = $kind === 'kick' ? '(?:[ \t]+(.+))?' : '';
+        $suffix = '(?:[ \t]+(.+))?';
         if (strlen($name) <= $length
             || !preg_match('~^'.preg_quote($name,'~').$suffix.'$~iuD',trim($match[3]),$found)) continue;
         $target = $id;
@@ -42,12 +42,12 @@ function jircCommand(PDO $db, array &$rooms, string $roomId, string $self, mixed
     }
     if ($target === null) fail(404);
     $person = $room['members'][$target];
+    if (!preg_match('/^[^\p{C}]{0,300}$/uD',$reason)) fail(400);
     if ($kind === 'whois') {
         if (!isset($person['address'])) fail(404);
         return ['whois'=>jircWho($person,$now)];
     }
     if ($target === $self || ($person['role'] ?? '') === 'admin') fail(403);
-    if (!preg_match('/^[^\p{C}]{0,300}$/uD',$reason)) fail(400);
 
     if ($kind === 'permban') {
         if (empty($person['ip'])) fail(409);

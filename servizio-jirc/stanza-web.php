@@ -324,9 +324,10 @@ button{appearance:none}::placeholder{color:#93b5b0}
       return '☼ ' + actor + ' ha kickato ' + nick + (event.reason ? ' [' + event.reason + ']' : '')
         + ' [' + noticeTime.format(time) + '] ☼';
     }
-    if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore ☼';
+    const reason = event.reason ? ' [' + event.reason + ']' : '';
+    if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore' + reason + ' ☼';
     if (action === 'topic') return '☼ ' + actor + ' ha impostato il topic: ' + target + ' ☼';
-    return '☼ ' + actor + ' ' + action + ' ' + target + ' ☼';
+    return '☼ ' + actor + ' ' + action + ' ' + target + reason + ' ☼';
   }
   function appendMessageText(container, value) {
     let cursor = 0;
@@ -584,9 +585,16 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!key || !text || sending || to === 'previous') return;
     const [verb] = text.split(/\s+/,1);
     const localCommand = verb.toLowerCase();
+    const argumentsText = text.slice(verb.length).trim();
+    const bare = argumentsText.replace(/^[@+]/,'');
+    const localNick = [...names.values()].map(name => name.replace(/^[@+]/,''))
+      .sort((a,b) => b.length-a.length)
+      .find(name => bare.slice(0,name.length).toLowerCase() === name.toLowerCase()
+        && (bare.length === name.length || /\s/.test(bare.charAt(name.length))));
+    const explicitChannel = localNick ? /^#\S/.test(bare.slice(localNick.length).trimStart()) : /\s#\S/.test(argumentsText);
     if (embedded && (localCommand === '/join' || (
       ['/kick','/op','/ban','/kb','/mute','/unmute','/whois','/permban','/topic'].includes(localCommand)
-      && /\s#[^\s]+/.test(text)))) {
+      && explicitChannel))) {
       drafts.delete(to); message.value = '';
       signal('jirc-terminal-command',{line:text});
       status.textContent = 'Comando inviato alla scheda Server.';
