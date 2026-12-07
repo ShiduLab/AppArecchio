@@ -216,6 +216,9 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $id = $room['next'] = max($now*1000, $room['next']+1);
         $room[$stream][] = ['id'=>$id,'nonce'=>$nonce,'kind'=>$kind,'value'=>$value,'from'=>$self,'to'=>$target,'people'=>$audience,
             'time'=>$now,'seen'=>[],'played'=>[]];
+        if ($kind === 'text') {
+            $room[$stream][array_key_last($room[$stream])]['senderName'] = jircDisplayName($room['members'][$self]);
+        }
         return ['id'=>$id];
     }
 
@@ -257,6 +260,13 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         }
         $page = array_slice($events,0,4);
         foreach ($page as &$event) {
+            if ($includeSentText && $event['kind'] === 'text' && !isset($event['senderName'])) {
+                $sender = $room['members'][$event['from']] ?? null;
+                $name = $sender === null
+                    ? historyQuery($db,'SELECT sender FROM archive_messages WHERE room=? AND id=?',[$roomId,$event['id']])->fetchColumn()
+                    : jircDisplayName($sender);
+                if (is_string($name) && $name !== '') $event['senderName'] = $name;
+            }
             $reason = match ($event['action'] ?? '') {
                 'ping-timeout' => 'Server Ping timeout',
                 'leave' => 'Disconnected',

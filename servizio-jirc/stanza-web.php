@@ -349,7 +349,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
     time.dateTime = new Date(event.time).toISOString();
     time.textContent = clock.format(event.time);
     const author = document.createElement('strong');
-    author.textContent = event.from === self ? 'Tu' : threadName(event.from);
+    author.textContent = event.from === self ? 'Tu' : (event.senderName || threadName(event.from));
     const text = document.createElement('span');
     appendMessageText(text,event.value);
     item.append(time, author, text);
