@@ -398,7 +398,12 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (action === 'join' || action === 'leave') {
       return '☼ ' + actor + (action === 'join' ? ' Join ' : ' Leave ') + room + ', ' + noticeTime.format(time) + ' ☼';
     }
-    if (action === 'pull-op') return '☼ PullOp @' + target + ' NewOp ☼';
+    if (action === 'pull-op') {
+      const rome = {timeZone:'Europe/Rome'};
+      const clock = new Intl.DateTimeFormat('it-IT',{...rome,timeStyle:'medium'}).format(time);
+      const date = new Intl.DateTimeFormat('it-IT',{...rome,dateStyle:'short'}).format(time);
+      return '☼ ' + actor + ' ha PullOp @' + target.replace(/^[@+]+/,'') + ' NewOperator ' + clock + ' ' + date + ' ☼';
+    }
     if (action === 'kick') {
       const nick = /^[+@]/.test(target) ? target : '+' + target;
       return '☼ ' + actor + ' ha kickato ' + nick + (event.reason ? ' [' + event.reason + ']' : '')
