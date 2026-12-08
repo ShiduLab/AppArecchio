@@ -410,10 +410,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-room-history','jirc-login','jirc-logout','jirc-resume','jirc-leave','jirc-support-call','jirc-support-inbox','jirc-support-claim','jirc-blacklist','jirc-blacklist-edit'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-room-history','jirc-login','jirc-logout','jirc-resume','jirc-leave','jirc-support-call','jirc-support-inbox','jirc-support-claim','jirc-blacklist','jirc-blacklist-edit','jirc-service-feed'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
-if (in_array($action,['jirc-list','jirc-admin-join','jirc-history','jirc-support-inbox','jirc-support-claim','jirc-blacklist','jirc-blacklist-edit'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
+if (in_array($action,['jirc-list','jirc-admin-join','jirc-history','jirc-support-inbox','jirc-support-claim','jirc-blacklist','jirc-blacklist-edit','jirc-service-feed'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
 try {
     $raw = file_get_contents('php://input', false, null, 0, MAX_BYTES+1);
     if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
@@ -448,7 +448,15 @@ try {
             $room['grants'] = array_filter($room['grants'], static fn($until)=>$until>$now);
         }
         unset($room);
-        $result = $action === 'jirc-history' ? historyOutput($db,$data,$now,$rooms) : apply($db,$rooms,$action,$data,$now);
+        if (!$db->query('SELECT 1 FROM archive_service LIMIT 1')->fetchColumn()) {
+            historyStoreNotices($db,$before,[]);
+        }
+        $result = match ($action) {
+            'jirc-history' => historyOutput($db,$data,$now,$rooms),
+            'jirc-service-feed' => historyServiceFeed($db,$data),
+            default => apply($db,$rooms,$action,$data,$now),
+        };
+        historyStoreNotices($db,$rooms,$before);
         if ($seed || $rooms !== $before) {
             historySync($db,$before,$rooms,$action,$data,$result,$now,false);
             $encoded = json_encode($rooms,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);

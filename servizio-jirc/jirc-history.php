@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS archive_addresses (
     session INTEGER NOT NULL, ip TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
     PRIMARY KEY (session,ip)
 );
+CREATE TABLE IF NOT EXISTS archive_service (
+    id INTEGER PRIMARY KEY, room TEXT NOT NULL, event INTEGER NOT NULL, notice TEXT NOT NULL,
+    UNIQUE(room,event)
+);
 CREATE TABLE IF NOT EXISTS archive_moderation (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, stamp INTEGER NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL
 );
@@ -127,6 +131,36 @@ function historySync(PDO $db,array $before,array $rooms,string $action,array $bo
         if ($seed) foreach ($room['events'] as $event) $last=max($last,$event['time']);
         historyQuery($db,'UPDATE archive_rooms SET touched=max(touched,?) WHERE id=?',[$last,$id]);
     }
+}
+
+function historyStoreNotices(PDO $db,array $rooms,array $before): void {
+    $notices = [];
+    foreach ($rooms as $id => $room) {
+        $prior = $before[$id]['service'] ?? [];
+        $last = $prior ? $prior[array_key_last($prior)]['id'] : 0;
+        foreach ($room['service'] ?? [] as $event) {
+            if ($event['id'] > $last && ($event['to'] ?? '') === 'all') $notices[] = [$id,$event];
+        }
+    }
+    usort($notices,static fn($a,$b)=>$a[1]['id'] <=> $b[1]['id']);
+    foreach ($notices as [$id,$event]) {
+        $notice = array_intersect_key($event,array_flip(['action','actor','target','room','time','reason']));
+        historyQuery($db,'INSERT OR IGNORE INTO archive_service (room,event,notice) VALUES (?,?,?)',
+            [$id,$event['id'],json_encode($notice,JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+    }
+}
+
+function historyServiceFeed(PDO $db,array $data): array {
+    $after = $data['after'] ?? null;
+    if ($after !== null && (!is_int($after) || $after < 0)) fail(400);
+    $rows = $after === null
+        ? array_reverse(historyQuery($db,'SELECT id,notice FROM archive_service ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC))
+        : historyQuery($db,'SELECT id,notice FROM archive_service WHERE id>? ORDER BY id LIMIT 100',[$after])->fetchAll(PDO::FETCH_ASSOC);
+    return [
+        'cursor'=>$rows ? (int)$rows[array_key_last($rows)]['id'] : ($after ?? 0),
+        'notices'=>array_map(static fn($row)=>json_decode($row['notice'],true,512,JSON_THROW_ON_ERROR),$rows),
+        'more'=>$after !== null && count($rows) === 100,
+    ];
 }
 
 function historyOutput(PDO $db,array $body,int $now,?array $liveRooms = null): array {

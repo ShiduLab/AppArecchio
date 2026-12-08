@@ -269,6 +269,43 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     get('joinInvite').reset();
     if (!get('inviteDialog').open) get('inviteDialog').showModal();
   }
+  let noticeCursor = null, readingNotices = false;
+  const noticeTime = new Intl.DateTimeFormat('it-IT',{
+    dateStyle:'short',timeStyle:'medium',timeZone:'Europe/Rome'
+  });
+  const actions = {
+    op:'ha oppato',kick:'ha kickato',ban:'ha bannato',kb:'ha espulso e bannato',
+    mute:'ha silenziato',unmute:'ha riattivato',permban:'ha bannato dalla rete',
+    topic:'ha impostato il topic:',join:'è entrato',leave:'ha lasciato la stanza:',
+    'ping-timeout':"ha lasciato la stanza: 'Server Ping timeout'",'pull-op':'ha ereditato il ruolo di operatore da'
+  };
+  async function refreshNotices() {
+    if (readingNotices) return;
+    readingNotices = true;
+    try {
+      let page;
+      do {
+        page = await post('jirc-service-feed',{after:noticeCursor});
+        for (const {action,actor,target,room,time,reason} of page.notices) {
+          const nick = action === 'op' ? '@' + target.replace(/^[@+]/,'')
+            : action === 'kick' && !/^[@+]/.test(target) ? '+' + target : target;
+          const detail = action === 'leave' ? "'Disconnected'" : nick;
+          const extra = reason && action !== 'ping-timeout' ? ' [' + reason + ']' : '';
+          write(noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
+            + actor + ' ' + (Object.hasOwn(actions,action) ? actions[action] : action)
+            + (detail ? ' ' + detail : '') + extra + ' ☼');
+        }
+        noticeCursor = page.cursor;
+      } while (page.more);
+    } catch (error) {
+      if (error.message === '403') {
+        clearInterval(noticeTimer);
+        noticeCursor = null;
+        terminal.replaceChildren();
+        write('Sessione operatore terminata. Ricarica la pagina per tornare al Server.');
+      }
+    } finally { readingNotices = false; }
+  }
   async function refreshSupport() {
     try {
       const {requests} = await post('jirc-support-inbox',{});
@@ -401,7 +438,10 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   terminal.append(login);
   try { nick ||= sessionStorage.getItem('jircnet-nick') || ''; } catch {}
   render();
+  let noticeTimer;
   if (canReadSupport) {
+    refreshNotices();
+    noticeTimer = setInterval(refreshNotices,4000);
     refreshSupport();
     setInterval(refreshSupport,4000);
     document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshSupport(); });
