@@ -43,6 +43,10 @@ button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}but
 #feed li{display:grid;grid-template-columns:3.4rem minmax(5rem,8.5rem) minmax(0,1fr);align-items:baseline;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #23373a;overflow-wrap:anywhere}
 #feed time{color:#9eb9b7;font: .78rem ui-monospace,monospace}#feed strong{color:var(--accent)}#feed span{white-space:pre-wrap}#feed .presence{display:block;color:#a9c7c5;font-style:italic;padding:.25rem 0}
 #feed a{color:var(--accent);text-decoration:underline}
+#feed .text-bold{font-weight:700}
+#feed .text-italic{font-style:italic}
+#feed .text-underline{text-decoration:underline}
+#feed .text-strike{text-decoration:line-through}
 #messageForm{display:flex;gap:.55rem;padding:.65rem .85rem;border-top:1px solid var(--line);align-items:center}
 aside{min-height:0;overflow:auto;border-inline-start:1px solid var(--line)}
 nav{padding:.6rem}nav h2{margin:.75rem .5rem .35rem}nav button{display:block;width:100%;text-align:start;background:transparent;color:inherit;border-color:transparent;font-weight:600;overflow-wrap:anywhere}
@@ -440,6 +444,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
     }
     container.append(value.slice(cursor));
   }
+  const textFormats = new Map([
+    ['/bold','bold'],['/grassetto','bold'],['/corsivo','italic'],['/italic','italic'],
+    ['/sottolineato','underline'],['/underline','underline'],
+    ['/virgolettato','quote'],['/quote','quote'],['/barrato','strike'],['/strike','strike']
+  ]);
   function append(event) {
     const item = document.createElement('li');
     if (event.notice) {
@@ -455,7 +464,10 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const author = document.createElement('strong');
     author.textContent = event.from === self ? 'Tu' : (event.senderName || threadName(event.from));
     const text = document.createElement('span');
+    if (['bold','italic','underline','strike'].includes(event.format)) text.classList.add('text-' + event.format);
+    if (event.format === 'quote') text.append('"');
     appendMessageText(text,event.value);
+    if (event.format === 'quote') text.append('"');
     item.append(time, author, text);
     feed.append(item);
     empty.hidden = true;
@@ -708,7 +720,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
   window.addEventListener('pageshow', refresh);
   window.addEventListener('online', refresh);
   commandAssist(message,() => {
-    const commands = ['/query ','/msg ','/names','/part','/invite','/topic ','/call @jircOp','/help'];
+    const commands = ['/query ','/msg ','/names','/part','/invite','/topic ','/call @jircOp','/help',
+      ...[...textFormats.keys()].map(verb => verb + ' ')];
     if (embedded) commands.push('/join ');
     if (names.get(self)?.startsWith('@')) commands.push('/kick ','/ban ','/kb ','/op ','/mute ','/unmute ');
     if (adminRoom) {
@@ -828,7 +841,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       if (localCommand === '/invite') get('shareRoom').click();
       if (localCommand === '/help') {
         const role = names.get(self);
-        status.textContent = 'Comandi: /query, /msg, /names, /part, /invite, /topic, /call @jircOp.'
+        status.textContent = 'Comandi: /query, /msg, /names, /part, /invite, /topic, /call @jircOp. Formato: /bold, /corsivo, /sottolineato, /virgolettato, /barrato.'
           + (role?.startsWith('@') ? ' Operatori: /kick, /ban, /kb, /op, /mute, /unmute.' : '')
           + (adminRoom ? ' jircOp: /whois, /permban.' : '');
       }
@@ -847,7 +860,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
       delivery = {to:recipient.id,value};
     }
     const button = form.querySelector('button');
-    const command = text.startsWith('/') && localCommand !== '/msg';
+    const [formatVerb] = delivery.value.split(/\s+/,1);
+    const format = textFormats.get(formatVerb.toLowerCase());
+    if (format && (localCommand === '/msg' || textFormats.has(localCommand))) {
+      const value = delivery.value.slice(formatVerb.length).trim();
+      if (!value) { status.textContent = 'Scrivi il testo dopo ' + formatVerb + '.'; return; }
+      delivery = {...delivery,value,format};
+    }
+    const command = text.startsWith('/') && localCommand !== '/msg' && !format;
     const existing = drafts.get(to);
     const draft = existing?.text.trim() === text ? existing : {text};
     draft.nonce ||= crypto.randomUUID();

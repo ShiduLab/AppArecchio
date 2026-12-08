@@ -191,7 +191,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         if (!in_array($room['members'][$self]['role'] ?? '', ['operator','admin'],true)) fail(403);
         $before = $body['before'] ?? PHP_INT_MAX;
         if (!is_int($before) || $before < 1) fail(400);
-        $rows = historyQuery($db,'SELECT id,stamp AS time,sender AS senderName,message AS value
+        $rows = historyQuery($db,'SELECT id,stamp AS time,sender AS senderName,message AS value,format
             FROM archive_messages WHERE room=? AND private=0 AND id<? ORDER BY id DESC LIMIT 101',
             [$roomId,$before])->fetchAll(PDO::FETCH_ASSOC);
         $more = count($rows) > 100;
@@ -262,6 +262,8 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $nonce = $body['nonce'] ?? null;
         if (!is_string($nonce) || preg_match('/^[a-f0-9-]{36}$/D', $nonce) !== 1 || !is_string($target)) fail(400);
         $value = valueOf($kind, $body['value'] ?? null);
+        $format = $body['format'] ?? null;
+        if ($format !== null && ($kind !== 'text' || !in_array($format,['bold','italic','underline','quote','strike'],true))) fail(400);
         $control = in_array($kind, ['voice-request','voice-accept','voice-stop'], true);
         $stream = ($control || $kind === 'voice') ? 'live' : 'events';
         foreach ($room[$stream] as $event) {
@@ -305,7 +307,9 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $room[$stream][] = ['id'=>$id,'nonce'=>$nonce,'kind'=>$kind,'value'=>$value,'from'=>$self,'to'=>$target,'people'=>$audience,
             'time'=>$now,'seen'=>[],'played'=>[]];
         if ($kind === 'text') {
-            $room[$stream][array_key_last($room[$stream])]['senderName'] = jircDisplayName($room['members'][$self]);
+            $index = array_key_last($room[$stream]);
+            $room[$stream][$index]['senderName'] = jircDisplayName($room['members'][$self]);
+            if ($format !== null) $room[$stream][$index]['format'] = $format;
         }
         return ['id'=>$id];
     }

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS archive_rooms (id TEXT PRIMARY KEY, title TEXT NOT NU
 CREATE INDEX IF NOT EXISTS archive_rooms_order ON archive_rooms (opened DESC,id DESC);
 CREATE TABLE IF NOT EXISTS archive_messages (
     room TEXT NOT NULL, id INTEGER NOT NULL, stamp INTEGER NOT NULL, sender TEXT NOT NULL,
-    recipient TEXT NOT NULL, private INTEGER NOT NULL, message TEXT NOT NULL, PRIMARY KEY (room,id)
+    recipient TEXT NOT NULL, private INTEGER NOT NULL, message TEXT NOT NULL, format TEXT, PRIMARY KEY (room,id)
 );
 CREATE TABLE IF NOT EXISTS archive_sessions (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, member TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS archive_moderation (
 );
 CREATE INDEX IF NOT EXISTS archive_moderation_room ON archive_moderation (room,id DESC);
 SQL);
+    $messages = $db->query('PRAGMA table_info(archive_messages)')->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('format',array_column($messages,'name'),true)) $db->exec('ALTER TABLE archive_messages ADD COLUMN format TEXT');
     $columns = $db->query('PRAGMA table_info(jirc_support)')->fetchAll(PDO::FETCH_ASSOC);
     $names = array_column($columns,'name');
     if (!in_array('closed',$names,true)) $db->exec('ALTER TABLE jirc_support ADD COLUMN closed INTEGER');
@@ -101,10 +103,10 @@ function historyStoredRooms(?PDO $db = null): array {
 function historyMessage(PDO $db,string $room,array $event,array $members): void {
     if ($event['kind'] !== 'text') return;
     $to = $event['to'] ?? null;
-    historyQuery($db,'INSERT OR IGNORE INTO archive_messages VALUES (?,?,?,?,?,?,?)',[
+    historyQuery($db,'INSERT OR IGNORE INTO archive_messages (room,id,stamp,sender,recipient,private,message,format) VALUES (?,?,?,?,?,?,?,?)',[
         $room,$event['id'],$event['time'],$members[$event['from']]['name'] ?? 'Nickname non disponibile',
         $to === 'all' ? 'Chat comune' : ($members[$to]['name'] ?? 'Destinatario non disponibile'),
-        $to === 'all' ? 0 : 1,$event['value']
+        $to === 'all' ? 0 : 1,$event['value'],$event['format'] ?? null
     ]);
 }
 
