@@ -402,7 +402,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       const rome = {timeZone:'Europe/Rome'};
       const clock = new Intl.DateTimeFormat('it-IT',{...rome,timeStyle:'medium'}).format(time);
       const date = new Intl.DateTimeFormat('it-IT',{...rome,dateStyle:'short'}).format(time);
-      return '☼ ' + actor + ' ha PullOp @' + target.replace(/^[@+]+/,'') + ' NewOperator ' + clock + ' ' + date + ' ☼';
+      return '☼ ' + actor + ' PullOp @' + target.replace(/^[@+]+/,'') + ' NewOperator ' + clock + ' ' + date + ' ☼';
     }
     if (action === 'kick') {
       const nick = /^[+@]/.test(target) ? target : '+' + target;

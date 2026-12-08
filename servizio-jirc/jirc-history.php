@@ -158,11 +158,17 @@ function historyStoreNotices(PDO $db,array $rooms,array $before): void {
 
 function historyServiceFeed(PDO $db,array $data): array {
     $after = $data['after'] ?? null;
+    $before = $data['before'] ?? null;
     if ($after !== null && (!is_int($after) || $after < 0)) fail(400);
+    if ($before !== null && ($after !== null || !is_int($before) || $before < 1)) fail(400);
     $rows = $after === null
-        ? array_reverse(historyQuery($db,'SELECT id,notice FROM archive_service ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC))
+        ? array_reverse(array_slice(historyQuery($db,'SELECT id,notice FROM archive_service WHERE id<? ORDER BY id DESC LIMIT 101',
+            [$before ?? PHP_INT_MAX])->fetchAll(PDO::FETCH_ASSOC),0,100))
         : historyQuery($db,'SELECT id,notice FROM archive_service WHERE id>? ORDER BY id LIMIT 100',[$after])->fetchAll(PDO::FETCH_ASSOC);
+    $oldest = $rows ? (int)$rows[0]['id'] : null;
     return [
+        'older'=>$after === null && $oldest !== null &&
+            historyQuery($db,'SELECT 1 FROM archive_service WHERE id<? LIMIT 1',[$oldest])->fetchColumn() ? $oldest : null,
         'cursor'=>$rows ? (int)$rows[array_key_last($rows)]['id'] : ($after ?? 0),
         'notices'=>array_map(static fn($row)=>json_decode($row['notice'],true,512,JSON_THROW_ON_ERROR),$rows),
         'more'=>$after !== null && count($rows) === 100,

@@ -52,14 +52,13 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   const sessionKey = 'jircnet-workspace-v1';
   const rooms = new Map();
   const supportTabs = new Map();
-  const canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
+  let canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
   const terminal = get('terminal'), pending = new Map(), commandHistory = [];
   let historyIndex = 0, expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
   const defaultTitle = document.title;
   function appendOutput(row) {
     terminal.append(row);
-    if (terminal.childElementCount > 300) terminal.firstElementChild.remove();
     terminal.scrollTop = terminal.scrollHeight;
   }
   function write(value, input = false) {
@@ -227,6 +226,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       if (!room.people.length && data.nick) write(data.nick + ' connesso a ' + data.title + ' su jirc.shidulab.org');
       room.title = data.title; room.people = data.people; nick = data.nick || nick;
       room.role = data.role;
+      if (data.role === 'admin' && !canReadSupport) refreshNotices();
     } else if (data.type === 'jirc-closed') {
       room.people = [];
       room.role = null;
@@ -281,6 +281,37 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     topic:'ha impostato il topic:',join:'è entrato',leave:'ha lasciato la stanza:',
     'ping-timeout':"ha lasciato la stanza: 'Server Ping timeout'",'pull-op':'ha oppato'
   };
+  const olderNotices = document.createElement('button');
+  olderNotices.type = 'button';
+  olderNotices.textContent = 'Carica eventi precedenti';
+  olderNotices.hidden = true;
+  let olderCursor = null;
+  function noticeRow({action,actor,target,room,time,reason}) {
+    const row = document.createElement('div');
+    const nick = action === 'op' || action === 'pull-op' ? '@' + target.replace(/^[@+]/,'')
+      : action === 'kick' && !/^[@+]/.test(target) ? '+' + target : target;
+    const detail = action === 'leave' ? "'Disconnected'" : nick;
+    const extra = reason && action !== 'ping-timeout' ? ' [' + reason + ']' : '';
+    row.textContent = noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
+      + actor + ' ' + (Object.hasOwn(actions,action) ? actions[action] : action)
+      + (detail ? ' ' + detail : '') + extra + ' ☼';
+    return row;
+  }
+  function setOlder(cursor) {
+    olderCursor = cursor;
+    olderNotices.hidden = cursor === null;
+  }
+  olderNotices.addEventListener('click',async () => {
+    if (olderCursor === null) return;
+    olderNotices.disabled = true;
+    try {
+      const page = await post('jirc-service-feed',{before:olderCursor});
+      olderNotices.after(...page.notices.map(noticeRow));
+      setOlder(page.older);
+    } catch {
+      write('Impossibile caricare gli eventi precedenti. Riprova.');
+    } finally { olderNotices.disabled = false; }
+  });
   async function refreshNotices() {
     if (readingNotices) return;
     readingNotices = true;
@@ -288,21 +319,23 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       let page;
       do {
         page = await post('jirc-service-feed',{after:noticeCursor});
-        for (const {action,actor,target,room,time,reason} of page.notices) {
-          const nick = action === 'op' || action === 'pull-op' ? '@' + target.replace(/^[@+]/,'')
-            : action === 'kick' && !/^[@+]/.test(target) ? '+' + target : target;
-          const detail = action === 'leave' ? "'Disconnected'" : nick;
-          const extra = reason && action !== 'ping-timeout' ? ' [' + reason + ']' : '';
-          write(noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
-            + actor + ' ' + (Object.hasOwn(actions,action) ? actions[action] : action)
-            + (detail ? ' ' + detail : '') + extra + ' ☼');
+        if (!canReadSupport) {
+          canReadSupport = true;
+          render();
+          refreshSupport();
         }
+        if (noticeCursor === null) {
+          terminal.append(olderNotices);
+          setOlder(page.older);
+        }
+        for (const notice of page.notices) appendOutput(noticeRow(notice));
         noticeCursor = page.cursor;
       } while (page.more);
     } catch (error) {
-      if (error.message === '403') {
-        clearInterval(noticeTimer);
+      if (error.message === '403' && canReadSupport) {
+        canReadSupport = false;
         noticeCursor = null;
+        setOlder(null);
         terminal.replaceChildren();
         write('Sessione operatore terminata. Ricarica la pagina per tornare al Server.');
       }
@@ -459,13 +492,19 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   terminal.append(login);
   try { nick ||= sessionStorage.getItem('jircnet-nick') || ''; } catch {}
   render();
-  let noticeTimer;
-  if (canReadSupport) {
-    refreshNotices();
-    noticeTimer = setInterval(refreshNotices,4000);
-    refreshSupport();
-    setInterval(refreshSupport,4000);
-    document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshSupport(); });
-  }
+  refreshNotices();
+  if (canReadSupport) refreshSupport();
+  setInterval(() => {
+    if (canReadSupport) {
+      refreshNotices();
+      refreshSupport();
+    }
+  },4000);
+  document.addEventListener('visibilitychange',() => {
+    if (!document.hidden) {
+      refreshNotices();
+      if (canReadSupport) refreshSupport();
+    }
+  });
 })();
 </script></body></html>
