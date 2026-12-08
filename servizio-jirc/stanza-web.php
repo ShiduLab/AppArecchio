@@ -34,6 +34,10 @@ button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}but
 #room{display:grid;grid-template-columns:minmax(0,1fr) minmax(11rem,16rem);height:clamp(19rem,calc(100dvh - 7rem),52rem);border:1px solid var(--line);border-radius:.65rem;overflow:hidden;background:var(--panel)}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}
 .bar{padding:.7rem .85rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#queryTabs{display:flex;gap:.35rem;overflow:auto;margin-top:.4rem;padding:0}
+.queryTab{display:inline-flex;flex:none}.queryTab button{background:#244046;color:var(--accent);padding:.18rem .45rem}
+.queryTab [role=tab]{border-radius:.35rem 0 0 .35rem}.queryTab .closeQuery{border-inline-start:0;border-radius:0 .35rem .35rem 0}
+.queryTab [aria-selected=true]{background:var(--accent);color:#102124}
 #feedPane{overflow:auto;overscroll-behavior:contain;padding:.7rem .85rem}
 #empty{margin:.2rem 0;color:#a9c7c5}#feed,#members{list-style:none;margin:0;padding:0}
 #feed li{display:grid;grid-template-columns:3.4rem minmax(5rem,8.5rem) minmax(0,1fr);align-items:baseline;gap:.5rem;padding:.3rem 0;border-bottom:1px solid #23373a;overflow-wrap:anywhere}
@@ -68,7 +72,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
 </form>
 <section id="room" hidden aria-label="Stanza">
 <div class="chat">
-<header class="bar"><h2 id="threadTitle">Chat comune</h2><p id="currentTopic" hidden></p></header>
+<header class="bar"><h2 id="threadTitle">Chat comune</h2><p id="currentTopic" hidden></p>
+<div id="queryTabs" role="tablist" aria-label="Conversazioni private" hidden></div></header>
 <div id="feedPane" role="region" aria-labelledby="threadTitle" tabindex="0">
 <p id="empty">Non ci sono ancora messaggi di testo.</p>
 <ul id="feed" role="log" aria-live="polite"></ul>
@@ -111,6 +116,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
   };
   const slot = name => 'apparecchio-chan-invite:' + name;
   <?php if (!$valid): ?>
+  window.addEventListener('message',event => {
+    if (embedded && event.origin === location.origin && event.source === window.parent
+      && event.data?.type === 'jirc-close-request') signal('jirc-left');
+  });
+  signal('jirc-frame-ready');
   if (<?=!empty($resumeChan) ? 'true' : 'false'?>) {
     try {
       const saved = sessionStorage.getItem(slot(params.get('Chan')));
@@ -174,8 +184,28 @@ button{appearance:none}::placeholder{color:#93b5b0}
   const storageKey = 'apparecchio-browser-room:' + (adminRoom || invite);
   const clock = new Intl.DateTimeFormat('it-IT', {hour:'2-digit', minute:'2-digit'});
   let key, self, cursor = 0, timer, polling = false, failed = false, leaving = false, resuming = false;
+  let joining = false, closeRequested = false;
   let active = 'all', names = new Map(), memberSignature = '', sending = false;
   let privateNoticeSequence = 0;
+  const queryTabs = get('queryTabs'), queryControls = new Map();
+  function ensureQueryTab(id, label) {
+    if (queryControls.has(id)) return;
+    const group = document.createElement('span'), tab = document.createElement('button'), close = document.createElement('button');
+    const name = label || threadName(id);
+    group.className = 'queryTab'; group.setAttribute('role','presentation');
+    tab.type = close.type = 'button'; tab.setAttribute('role','tab');
+    close.textContent = '×'; close.className = 'closeQuery'; close.setAttribute('aria-label','Chiudi privato con ' + name);
+    tab.addEventListener('click',() => select(id));
+    close.addEventListener('click',() => {
+      queryControls.delete(id); group.remove(); unread.delete(id);
+      queryTabs.hidden = !queryControls.size;
+      if (active === id) select('all');
+      else updateButtons();
+    });
+    tab.addEventListener('keydown',event => { if (event.key === 'Delete') { event.preventDefault(); close.click(); } });
+    group.append(tab,close); queryTabs.append(group); queryTabs.hidden = false;
+    queryControls.set(id,{tab,name});
+  }
   let supportId, supportNonce, supportText;
   const supportKey = storageKey + ':support';
   try { supportId = Number(sessionStorage.getItem(supportKey)) || undefined; } catch {}
@@ -215,9 +245,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
   function threadName(id) {
     if (id === 'all') return channelTitle;
     if (id === 'previous') return 'Messaggi precedenti';
-    return names.get(id) || 'Partecipante';
+    return names.get(id) || queryControls.get(id)?.name || 'Partecipante';
   }
   function updateButtons() {
+    for (const [id,{tab,name}] of queryControls) {
+      const count = unread.get(id) || 0;
+      tab.textContent = name + (count ? ' (' + count + ')' : '');
+      tab.setAttribute('aria-selected',String(id === active));
+    }
     for (const [id, button] of [['all', common], ['previous', previous], ...buttons]) {
       const count = unread.get(id) || 0;
       const label = threadName(id) + (count ? ' (' + count + ')' : '');
@@ -403,6 +438,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     empty.hidden = true;
   }
   function select(id, focus = true) {
+    if (id !== 'all' && id !== 'previous') ensureQueryTab(id);
     active = id;
     unread.delete(id);
     const title = get('threadTitle');
@@ -426,6 +462,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const thread = history.get(id);
     if (thread.has(event.id)) return;
     thread.set(event.id, event);
+    if (id !== 'all' && id !== 'previous') ensureQueryTab(id,id === event.from ? event.senderName : undefined);
     if (id === 'previous') previous.hidden = false;
     if (id === active) {
       const nearBottom = feedPane.scrollHeight - feedPane.scrollTop - feedPane.clientHeight < 80;
@@ -580,22 +617,31 @@ button{appearance:none}::placeholder{color:#93b5b0}
       openRoom();
     } catch (error) {
       if (error.message === '451') status.textContent = 'Accesso bloccato in questa stanza.';
-    } finally {resuming = false;}
+    } finally {
+      resuming = false;
+      if (closeRequested) leaveCurrentRoom();
+    }
   }
-  get('leaveRoom').addEventListener('click',async () => {
-    if (!key || leaving) return;
+  async function leaveCurrentRoom() {
+    closeRequested = true;
+    if (leaving || joining || resuming) return;
+    if (!key) { signal('jirc-left'); return; }
     leaving = true;
     try {
       await send('jirc-leave',{});
       closeRoom('Sei uscito dalla stanza.');
+      signal('jirc-left');
       if (adminRoom && !embedded) location.assign('?action=jirc-operator');
     } catch {
       status.textContent = 'Uscita non riuscita. Riprova.';
+      signal('jirc-close-failed');
     } finally {
+      closeRequested = false;
       leaving = false;
       if (key) refresh();
     }
-  });
+  }
+  get('leaveRoom').addEventListener('click',leaveCurrentRoom);
   function openRoom() {
     archiveBefore = undefined; archiveNewest = 0; archiveStarted = false; canReadArchive = false;
     loadArchive.hidden = true;
@@ -603,6 +649,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     clearTitleAlert();
     cursor = 0;
     history.clear(); drafts.clear(); unread.clear();
+    queryControls.clear(); queryTabs.replaceChildren(); queryTabs.hidden = true;
     memberSignature = '';
     previous.hidden = true;
     join.hidden = true;
@@ -613,8 +660,9 @@ button{appearance:none}::placeholder{color:#93b5b0}
   }
   common.addEventListener('click', () => select('all'));
   window.addEventListener('message', async event => {
-    if (!embedded || event.origin !== location.origin || event.source !== window.parent
-      || event.data?.type !== 'jirc-terminal-command' || typeof event.data.line !== 'string') return;
+    if (!embedded || event.origin !== location.origin || event.source !== window.parent) return;
+    if (event.data?.type === 'jirc-close-request') { leaveCurrentRoom(); return; }
+    if (event.data?.type !== 'jirc-terminal-command' || typeof event.data.line !== 'string') return;
     try {
       if (!key) throw new Error('403');
       const result = await send('jirc-command',{line:event.data.line});
@@ -624,6 +672,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       signal('jirc-terminal-result',{request:event.data.request,error:error.message});
     }
   });
+  signal('jirc-frame-ready');
   previous.addEventListener('click', () => select('previous'));
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
@@ -648,6 +697,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (resuming) return;
     if (!name) { get('nickname').focus(); return; }
     const button = join.querySelector('button');
+    joining = true;
     button.disabled = true;
     status.textContent = 'Connessione in corso…';
     try {
@@ -657,7 +707,10 @@ button{appearance:none}::placeholder{color:#93b5b0}
       openRoom();
     } catch (error) {
       status.textContent = error.message === '403' ? 'Invito scaduto o non valido.' : error.message === '451' ? 'Accesso bloccato in questa stanza.' : error.message === '409' ? 'Nickname già in uso.' : 'Accesso non riuscito. Riprova.';
-    } finally { button.disabled = false; }
+    } finally {
+      joining = false; button.disabled = false;
+      if (closeRequested) leaveCurrentRoom();
+    }
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -758,12 +811,16 @@ button{appearance:none}::placeholder{color:#93b5b0}
     }
   });
   if (adminRoom) {
+    joining = true;
     get('shareRoom').hidden = true;
     status.textContent = 'Connessione in corso…';
     send('jirc-admin-join',{id:adminRoom}).then(data => {
       key = data.key;
       openRoom();
-    }).catch(() => { status.textContent = 'Accesso operatore non riuscito.'; });
+    }).catch(() => { status.textContent = 'Accesso operatore non riuscito.'; }).finally(() => {
+      joining = false;
+      if (closeRequested) leaveCurrentRoom();
+    });
     return;
   }
   try {
@@ -775,7 +832,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     }
   } catch {}
   if (!key) restoreRoom().then(() => {
-    if (!embedded || key || params.get('autoJoin') !== '1') return;
+    if (!embedded || key || closeRequested || params.get('autoJoin') !== '1') return;
     try {
       const savedNick = sessionStorage.getItem('jircnet-nick');
       if (savedNick) { get('nickname').value = savedNick; join.requestSubmit(); }

@@ -13,6 +13,8 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; 
 body{margin:0}main{max-width:90rem;margin:auto;padding:.65rem;box-sizing:border-box}
 [hidden]{display:none!important}h1,h2{color:var(--accent);margin:.35rem 0}h1{font-size:1.55rem}h2{font-size:1.15rem}
 nav{display:flex;gap:.35rem;overflow:auto;padding:.3rem .1rem;margin-bottom:.6rem}nav button{white-space:nowrap}
+.roomTab{display:inline-flex;flex:none}.roomTab [role=tab]{border-radius:.4rem 0 0 .4rem}
+.roomTab .closeTab{border-inline-start:0;border-radius:0 .4rem .4rem 0;padding-inline:.5rem}
 button,input{font:inherit;color:inherit;background:#17282b;border:1px solid #527c7e;border-radius:.4rem;padding:.45rem .65rem}
 button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046;color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent)}
@@ -121,6 +123,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       room.panel.hidden = selected !== id;
       room.button.setAttribute('aria-selected',String(selected === id));
       room.button.textContent = room.title + (room.unread ? ' (' + room.unread + ')' : '');
+      room.close.setAttribute('aria-label','Chiudi ' + room.title);
       room.frame.title = room.title;
       if (room.people.length) list.push(room.title + ' [' + room.people.join(', ') + ']');
     }
@@ -144,6 +147,27 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     window.history.replaceState(null,'',url);
     render(); updateTitle();
   }
+  function removeRoom(id) {
+    const room = rooms.get(id);
+    if (!room) return;
+    clearTimeout(room.closeTimer);
+    rooms.delete(id);
+    room.group.remove(); room.panel.remove();
+    save();
+    if (selected === id) { select('server'); get('serverTab').focus(); }
+    else { render(); updateTitle(); }
+  }
+  function closeRoomTab(id) {
+    const room = rooms.get(id);
+    if (!room || room.close.disabled) return;
+    room.close.disabled = true;
+    room.frame.contentWindow.postMessage({type:'jirc-close-request'},location.origin);
+    room.closeTimer = setTimeout(() => {
+      if (!room.ready) { removeRoom(id); return; }
+      room.close.disabled = false;
+      write('Uscita da ' + room.title + ' non confermata. Riprova.');
+    },10000);
+  }
   function open(raw, focus = true, expected = '', autoJoin = false) {
     const incoming = new URL(raw,endpoint);
     const allowedPath = incoming.pathname === endpoint.pathname || incoming.pathname === new URL('invito',endpoint).pathname;
@@ -165,24 +189,39 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     const frameUrl = new URL(url);
     frameUrl.searchParams.set('embedded','1');
     if (autoJoin) frameUrl.searchParams.set('autoJoin','1');
-    const button = document.createElement('button'), panel = document.createElement('section'), frame = document.createElement('iframe');
+    const button = document.createElement('button'), close = document.createElement('button');
+    const group = document.createElement('span'), panel = document.createElement('section'), frame = document.createElement('iframe');
     button.id = 'channelTab' + ++serial; panel.id = 'channelPanel' + serial;
     button.setAttribute('role','tab'); button.setAttribute('aria-controls',panel.id);
     panel.setAttribute('role','tabpanel'); panel.setAttribute('aria-labelledby',button.id);
-    panel.append(frame); get('channels').append(panel); get('tabs').append(button);
+    group.className = 'roomTab'; group.setAttribute('role','presentation');
+    close.type = 'button'; close.className = 'closeTab'; close.textContent = '×';
+    close.addEventListener('click',() => closeRoomTab(id));
+    group.append(button,close);
+    panel.append(frame); get('channels').append(panel); get('tabs').append(group);
     button.addEventListener('click',() => select(id));
     const chan = url.searchParams.get('Chan');
-    rooms.set(id,{url,frame,panel,button,title:chan ? '#' + chan : 'Canale',people:[],unread:0});
+    rooms.set(id,{url,frame,panel,button,group,close,title:chan ? '#' + chan : 'Canale',people:[],unread:0});
     frame.src = frameUrl.href;
     save();
     if (focus) select(id);
   }
   window.addEventListener('message',event => {
     if (event.origin !== location.origin) return;
-    const room = [...rooms.values()].find(item => item.frame.contentWindow === event.source);
-    if (!room || !event.data) return;
+    const entry = [...rooms].find(([,item]) => item.frame.contentWindow === event.source);
+    if (!entry || !event.data) return;
+    const [id,room] = entry;
     const data = event.data;
-    if (data.type === 'jirc-members') {
+    if (data.type === 'jirc-frame-ready') {
+      room.ready = true;
+      if (room.close.disabled) room.frame.contentWindow.postMessage({type:'jirc-close-request'},location.origin);
+    } else if (data.type === 'jirc-left') {
+      removeRoom(id);
+      return;
+    } else if (data.type === 'jirc-close-failed') {
+      clearTimeout(room.closeTimer); room.close.disabled = false;
+      write('Uscita da ' + room.title + ' non riuscita. Riprova.');
+    } else if (data.type === 'jirc-members') {
       if (!room.people.length && data.nick) write(data.nick + ' connesso a ' + data.title + ' su jirc.shidulab.org');
       room.title = data.title; room.people = data.people; nick = data.nick || nick;
       room.role = data.role;
@@ -211,6 +250,11 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   document.addEventListener('visibilitychange',() => { if (!document.hidden) select(selected); });
   get('serverTab').addEventListener('click',() => select('server'));
   get('tabs').addEventListener('keydown',event => {
+    if (event.key === 'Delete') {
+      const room = [...rooms].find(([,item]) => item.button === event.target);
+      if (room) { event.preventDefault(); closeRoomTab(room[0]); }
+      return;
+    }
     const controls = [...get('tabs').querySelectorAll('[role=tab]')], index = controls.indexOf(event.target);
     const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     if (index < 0 || !step) return;
