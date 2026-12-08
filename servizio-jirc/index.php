@@ -205,7 +205,8 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $target = $body['target'] ?? null;
         if (!is_string($target) || $target === $self || !isset($room['members'][$target])) fail(404);
         $ticket = historyOpenSupport($db,$room['members'][$target],$roomId,$target);
-        if ($ticket === null) fail(404);
+        $requested = $body['id'] ?? null;
+        if ($ticket === null || ($requested !== null && $ticket !== $requested)) fail(404);
         return historyCloseSupport($db,$ticket,$now);
     }
     if ($action === 'jirc-support-call') {

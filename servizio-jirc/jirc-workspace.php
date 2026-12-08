@@ -132,7 +132,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     for (const [id,request] of supportTabs) {
       request.panel.hidden = selected !== id;
       request.tab.setAttribute('aria-selected',String(selected === id));
-      request.tab.textContent = 'Assistenza #' + request.id + ' ' + request.nick + (request.claimed ? '' : ' (1)');
+      request.tab.textContent = 'Assistenza #' + ticketNumber(request.id) + ' ' + request.nick + (request.claimed ? '' : ' (1)');
     }
   }
   function select(id) {
@@ -232,7 +232,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       room.role = null;
     } else if (data.type === 'jirc-ticket-closed') {
       removeSupport(data.id);
-      write('Ticket #' + data.id + ' chiuso.');
+      write('Ticket #' + ticketNumber(data.id) + ' chiuso.');
     } else if (data.type === 'jirc-terminal-command') {
       execute(data.line);
     } else if (data.type === 'jirc-terminal-result') {
@@ -344,6 +344,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       }
     } finally { readingNotices = false; }
   }
+  const ticketNumber = id => String(id).padStart(3,'0');
   function removeSupport(number) {
     const id = 'support' + number, item = supportTabs.get(id);
     if (!item) return;
@@ -354,7 +355,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   async function closeSupport(number) {
     await post('jirc-support-close',{id:number});
     removeSupport(number);
-    write('Ticket #' + number + ' chiuso.');
+    write('Ticket #' + ticketNumber(number) + ' chiuso.');
   }
   async function refreshSupport() {
     try {
@@ -378,7 +379,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         tab.addEventListener('click',() => select(id));
         const heading = document.createElement('h2'), time = document.createElement('p');
         const reason = document.createElement('p'), button = document.createElement('button'), feedback = document.createElement('p');
-        heading.textContent = 'Ticket #' + data.id + ' · ' + data.nick + ' · ' + data.channel;
+        heading.textContent = 'Ticket #' + ticketNumber(data.id) + ' · ' + data.nick + ' · ' + data.channel;
         time.textContent = new Date(data.created).toLocaleString('it-IT',{timeZone:'Europe/Rome'});
         reason.textContent = data.reason;
         button.textContent = data.claimed ? 'Presa in carico' : 'Prendi in carico';
@@ -394,15 +395,16 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         });
         const command = document.createElement('form'), field = document.createElement('input');
         const submit = document.createElement('button');
-        field.placeholder = '/Ticket close';
-        field.setAttribute('aria-label','Comando del ticket #' + data.id);
+        field.placeholder = '/Ticket ' + ticketNumber(data.id) + ' close';
+        field.setAttribute('aria-label','Comando del ticket #' + ticketNumber(data.id));
         field.required = true;
         submit.textContent = 'Invia';
         command.append(field,submit);
         command.addEventListener('submit',async event => {
           event.preventDefault();
-          if (!/^\/ticket\s+close$/i.test(field.value.trim())) {
-            feedback.textContent = 'Usa /Ticket close.';
+          const match = /^\/ticket(?:\s+#?(\d+))?\s+close$/i.exec(field.value.trim());
+          if (!match || (match[1] !== undefined && Number(match[1]) !== Number(data.id))) {
+            feedback.textContent = 'Usa ' + field.placeholder + '.';
             return;
           }
           submit.disabled = true;
@@ -413,7 +415,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         get('channels').append(panel); get('tabs').append(tab); supportTabs.set(id,item);
         if (!data.claimed) {
           received = true;
-          write('Nuova richiesta privata di assistenza #' + data.id + ' da ' + data.nick + ' in ' + data.channel + '.');
+          write('Nuova richiesta privata di assistenza #' + ticketNumber(data.id) + ' da ' + data.nick + ' in ' + data.channel + '.');
         }
       }
       if (supportTabs.size) {
@@ -440,8 +442,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       return;
     }
     if (command === '/ticket') {
-      const match = /^#?([1-9]\d*)\s+close$/i.exec(args);
-      if (!match || !Number.isSafeInteger(Number(match[1]))) { write('Uso: /ticket numero close'); return; }
+      const match = /^#?(\d+)\s+close$/i.exec(args);
+      if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) < 1) { write('Uso: /Ticket 001 close'); return; }
       try { await closeSupport(Number(match[1])); }
       catch (error) {
         write(({403:'Comando riservato a @jircOp.',404:'Ticket inesistente.'})[error.message] || 'Chiusura non riuscita.');

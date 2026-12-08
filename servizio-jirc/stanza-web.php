@@ -560,7 +560,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
         remember({id:'support-claimed:' + supportId,to:'all',from:self,notice:'@jircOp ha preso in carico la tua richiesta di assistenza.'});
       }
       if (supportId && data.supportClosed) {
-        remember({id:'support-closed:' + supportId,to:'all',from:self,notice:'@jircOp ha chiuso il ticket #' + supportId + '.'});
+        remember({id:'support-closed:' + supportId,to:'all',from:self,notice:'@jircOp ha chiuso il ticket #' + String(supportId).padStart(3,'0') + '.'});
         supportId = undefined;
         try { sessionStorage.removeItem(supportKey); } catch {}
       }
@@ -759,7 +759,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       try {
         const {open} = await send('jirc-support-status',{});
         if (open !== null) {
-          status.textContent = 'Hai già il ticket #' + open + ' aperto. Attendi che @jircOp lo chiuda.';
+          status.textContent = 'Hai già il ticket #' + String(open).padStart(3,'0') + ' aperto. Attendi che @jircOp lo chiuda.';
           return;
         }
         get('supportStatus').textContent = '';
@@ -770,14 +770,16 @@ button{appearance:none}::placeholder{color:#93b5b0}
       return;
     }
     if (localCommand === '/ticket') {
-      if (!/^\/ticket\s+close$/i.test(text) || to === 'all') {
-        status.textContent = 'Usa /Ticket close nella query privata con il richiedente.';
+      const match = /^\/ticket(?:\s+#?(\d+))?\s+close$/i.exec(text);
+      const number = match?.[1] === undefined ? null : Number(match[1]);
+      if (!match || to === 'all' || (number !== null && (!Number.isSafeInteger(number) || number < 1))) {
+        status.textContent = 'Usa /Ticket 001 close nella query privata con il richiedente.';
         return;
       }
       drafts.delete(to); message.value = '';
       try {
-        const {id} = await send('jirc-support-close-query',{target:to});
-        status.textContent = 'Ticket #' + id + ' chiuso.';
+        const {id} = await send('jirc-support-close-query',{target:to,id:number});
+        status.textContent = 'Ticket #' + String(id).padStart(3,'0') + ' chiuso.';
         signal('jirc-ticket-closed',{id});
       } catch (error) {
         status.textContent = ({403:'Comando riservato a @jircOp.',404:'Nessun ticket aperto per questo utente.'})[error.message] || 'Chiusura non riuscita.';
