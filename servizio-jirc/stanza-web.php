@@ -68,7 +68,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 </form>
 <section id="room" hidden aria-label="Stanza">
 <div class="chat">
-<header class="bar"><h2 id="threadTitle">Chat comune</h2></header>
+<header class="bar"><h2 id="threadTitle">Chat comune</h2><p id="currentTopic" hidden></p></header>
 <div id="feedPane" role="region" aria-labelledby="threadTitle" tabindex="0">
 <p id="empty">Non ci sono ancora messaggi di testo.</p>
 <ul id="feed" role="log" aria-live="polite"></ul>
@@ -82,6 +82,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <nav aria-label="Conversazioni della stanza">
 <button id="common" type="button" aria-current="true">Chat comune</button>
 <button id="previous" type="button" hidden>Messaggi precedenti</button>
+<button id="loadArchive" type="button" hidden>Carica messaggi più vecchi</button>
 <h2>Partecipanti</h2>
 <ul id="members"></ul>
 <dialog id="moderation" aria-labelledby="moderationTitle">
@@ -352,7 +353,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       return '☼ ' + actor + ' ha kickato ' + nick + (event.reason ? ' [' + event.reason + ']' : '')
         + ' [' + noticeTime.format(time) + '] ☼';
     }
-    const reason = event.reason ? ' [' + event.reason + ']' : '';
+    const reason = event.reason && !event.serviceAction ? ' [' + event.reason + ']' : '';
     if (action === 'op') return '☼ ' + actor + ' ha promosso ' + target + ' a Operatore' + reason + ' ☼';
     if (action === 'topic') return '☼ ' + actor + ' ha impostato il topic: ' + target + ' ☼';
     return '☼ ' + actor + ' ' + action + ' ' + target + reason + ' ☼';
@@ -412,12 +413,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
     feed.replaceChildren();
     empty.textContent = id === 'previous' ? 'Non ci sono messaggi precedenti.' : 'Non ci sono ancora messaggi di testo.';
     empty.hidden = false;
-    for (const event of history.get(id)?.values() || []) append(event);
+    const entries = [...(history.get(id)?.values() || [])].sort((a,b) => a.time-b.time || Number(a.id)-Number(b.id));
+    for (const event of entries) append(event);
     feedPane.scrollTop = feedPane.scrollHeight;
     updateButtons();
     if (focus && !form.hidden) message.focus();
   }
   function remember(event) {
+    event.time ??= Date.now();
     const id = event.to === 'all' ? 'all' : !event.to ? 'previous' : event.from === self ? event.to : event.from;
     if (!history.has(id)) history.set(id, new Map());
     const thread = history.get(id);
@@ -432,6 +435,35 @@ button{appearance:none}::placeholder{color:#93b5b0}
   }
   const roomTitle = document.title;
   let titleTimer, unreadTitleCount = 0, titleOffset = 0, inboxReady = false;
+  const loadArchive = get('loadArchive');
+  let archiveBefore, archiveNewest = 0, loadingArchive = false, archiveStarted = false, canReadArchive = false;
+  async function restoreArchive(older = false) {
+    if (!canReadArchive || !key || loadingArchive) return;
+    loadingArchive = true;
+    loadArchive.disabled = true;
+    const currentKey = key;
+    try {
+      const {messages,more} = await send('jirc-room-history',{before:archiveBefore});
+      if (currentKey !== key) return;
+      const thread = history.get('all') || new Map();
+      for (const event of messages) {
+        if (!thread.has(event.id)) thread.set(event.id,{...event,from:null,to:'all'});
+      }
+      if (messages.length) {
+        archiveBefore = messages[0].id;
+        archiveNewest = Math.max(archiveNewest,messages.at(-1).id);
+      }
+      history.set('all',thread);
+      loadArchive.hidden = !more;
+      if (active === 'all') {
+        const fromBottom = feedPane.scrollHeight - feedPane.scrollTop;
+        select('all',false);
+        if (older) feedPane.scrollTop = feedPane.scrollHeight - fromBottom;
+      }
+    } catch { status.textContent = 'Non riesco a caricare lo storico. Riprova.'; loadArchive.hidden = false; }
+    finally { loadingArchive = false; loadArchive.disabled = false; }
+  }
+  loadArchive?.addEventListener('click',() => restoreArchive(true));
   function showTitleAlert(count) {
     unreadTitleCount += count;
     titleOffset = 0;
@@ -459,6 +491,13 @@ button{appearance:none}::placeholder{color:#93b5b0}
       const data = await send('inbox', {after:cursor, includeSentText:true, supportId});
       if (!key || leaving) return;
       self = data.self;
+      const currentTopic = get('currentTopic');
+      currentTopic.textContent = data.topic ? 'Topic: ' + data.topic : '';
+      currentTopic.hidden = !data.topic;
+      const role = data.members.find(person => person.id === self)?.role;
+      canReadArchive = role === 'operator' || role === 'admin';
+      if (!canReadArchive) loadArchive.hidden = true;
+      else if (!archiveStarted) { archiveStarted = true; restoreArchive(); }
       if (supportId && data.supportClaimed) {
         remember({id:'support-claimed:' + supportId,to:'all',from:self,notice:'@jircOp ha preso in carico la tua richiesta di assistenza.'});
         supportId = undefined;
@@ -484,6 +523,12 @@ button{appearance:none}::placeholder{color:#93b5b0}
       }
       if (inboxReady && document.hidden && newMessages) showTitleAlert(newMessages);
       if (inboxReady && newMessages) signal('jirc-unread', {count:newMessages});
+      if (archiveNewest && active === 'all' && data.events.some(event => event.id < archiveNewest)) {
+        const atBottom = feedPane.scrollHeight - feedPane.scrollTop - feedPane.clientHeight < 80;
+        const offset = feedPane.scrollTop;
+        select('all',false);
+        if (!atBottom) feedPane.scrollTop = offset;
+      }
       inboxReady = true;
       updateButtons();
       if (failed || status.textContent === 'Connessione in corso…') status.textContent = 'Connesso alla stanza.';
@@ -552,6 +597,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
     }
   });
   function openRoom() {
+    archiveBefore = undefined; archiveNewest = 0; archiveStarted = false; canReadArchive = false;
+    loadArchive.hidden = true;
     inboxReady = false;
     clearTitleAlert();
     cursor = 0;

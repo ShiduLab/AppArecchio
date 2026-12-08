@@ -22,17 +22,6 @@ function jircBrowser(bool $create = false): string {
     return digest($value);
 }
 
-function jircAdmin(): bool {
-    $file = __DIR__ . '/.apparecchio/operator.php';
-    if (!is_file($file)) return false;
-    $config = require $file;
-    $user = $_SERVER['PHP_AUTH_USER'] ?? '';
-    $password = $_SERVER['PHP_AUTH_PW'] ?? '';
-    return is_array($config) && is_string($config['hash'] ?? null) && is_string($config['user'] ?? null)
-        && strlen($password) <= 1024 && password_verify($password,$config['hash'])
-        && hash_equals($config['user'],$user);
-}
-
 function jircClient(): array {
     $headers = ['agent'=>'HTTP_USER_AGENT','brands'=>'HTTP_SEC_CH_UA',
         'platform'=>'HTTP_SEC_CH_UA_PLATFORM','mobile'=>'HTTP_SEC_CH_UA_MOBILE','language'=>'HTTP_ACCEPT_LANGUAGE'];

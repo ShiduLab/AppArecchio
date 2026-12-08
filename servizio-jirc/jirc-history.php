@@ -19,6 +19,7 @@ function historyQuery(PDO $db,string $sql,array $values = []): PDOStatement {
 function historyInit(PDO $db): void {
     $db->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS relay (id INTEGER PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jirc_login_failures (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL, updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS jirc_support (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, requester TEXT NOT NULL, nonce TEXT NOT NULL,
     channel TEXT NOT NULL, nick TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL,
@@ -161,9 +162,9 @@ function historyOutput(PDO $db,array $body,int $now,?array $liveRooms = null): a
     return ['room'=>$room,'rows'=>array_slice($rows,0,50),'more'=>count($rows)>50];
 }
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    require __DIR__ . '/jirc.php';
+    require __DIR__ . '/jirc-auth.php';
     header('Cache-Control: no-store');
-    if (!jircAdmin()) {http_response_code(404);exit;}
+    if (!jircSignedIn()) {http_response_code(404);exit;}
     header('Content-Type: application/json; charset=utf-8');
     $ready = class_exists(PDO::class) && in_array('sqlite',PDO::getAvailableDrivers(),true)
         && is_writable(__DIR__ . '/.apparecchio');

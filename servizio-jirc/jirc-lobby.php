@@ -21,6 +21,12 @@ li{margin:.45rem 0}label{display:block}
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
 <p><a href="?action=jirc">Apri jIRCNET e assistenza</a> <button id="operatorLogout" type="button">Esci dalla regia</button></p>
+<section id="siteBlacklist" aria-labelledby="blacklistTitle">
+<h2 id="blacklistTitle">Blacklist del sito</h2>
+<form id="blacklistForm"><label for="blockedIp">Indirizzo IP</label>
+<input id="blockedIp" maxlength="45" required><button>Blocca IP</button></form>
+<ul id="blacklistRows"></ul><p id="blacklistStatus" role="status"></p>
+</section>
 <h2>/server</h2><ul id="rooms"></ul>
 <section aria-labelledby="historyTitle">
 <h2 id="historyTitle" tabindex="-1">Storico stanze</h2>
@@ -62,6 +68,29 @@ function roomUrl(parameter, value) {
   return url.href;
 }
 <?php if ($operator): ?>
+const blacklistStatus = get('blacklistStatus');
+function showBlacklist(ips) {
+  get('blacklistRows').replaceChildren(...ips.map(ip => {
+    const row = document.createElement('li'), remove = document.createElement('button');
+    remove.type = 'button'; remove.textContent = 'Sblocca';
+    remove.addEventListener('click',() => editBlacklist(ip,false,remove));
+    row.append(ip + ' ',remove);
+    return row;
+  }));
+  blacklistStatus.textContent = ips.length ? ips.length + ' IP bloccati.' : 'Nessun IP bloccato.';
+}
+async function editBlacklist(ip,blocked,button) {
+  button.disabled = true;
+  try { showBlacklist((await post('jirc-blacklist-edit',{ip,blocked})).ips); return true; }
+  catch { blacklistStatus.textContent = 'Modifica della blacklist non riuscita.'; return false; }
+  finally { button.disabled = false; }
+}
+get('blacklistForm').addEventListener('submit',async event => {
+  event.preventDefault();
+  if (await editBlacklist(get('blockedIp').value.trim(),true,event.submitter)) event.target.reset();
+});
+post('jirc-blacklist',{}).then(result => showBlacklist(result.ips))
+  .catch(() => { blacklistStatus.textContent = 'Blacklist non disponibile.'; });
 get('operatorLogout').addEventListener('click',async () => {
   try {
     await post('jirc-logout',{});
