@@ -94,7 +94,7 @@ function jircPhone(string $nonce): void {
     ?>
 <script type="module" nonce="<?=$nonce?>">
   if (window.top === window.self) {
-    await import('https://www.shidulab.org/panoramio.js?v=1.5');
+    await import('https://www.shidulab.org/panoramio.js?v=2.2');
     const phone = document.querySelector('[data-panoramio-host]')?.shadowRoot;
     for (const link of phone?.querySelectorAll('a[href^="http:"], a[href^="https:"]') ?? []) {
       link.target = '_blank';
