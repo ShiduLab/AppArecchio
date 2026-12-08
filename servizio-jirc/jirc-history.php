@@ -19,6 +19,11 @@ function historyQuery(PDO $db,string $sql,array $values = []): PDOStatement {
 function historyInit(PDO $db): void {
     $db->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS relay (id INTEGER PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jirc_support (
+    id INTEGER PRIMARY KEY, room TEXT NOT NULL, requester TEXT NOT NULL, nonce TEXT NOT NULL,
+    channel TEXT NOT NULL, nick TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL,
+    claimed INTEGER, UNIQUE(room,requester,nonce)
+);
 CREATE TABLE IF NOT EXISTS jirc_global_bans (ip TEXT PRIMARY KEY, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS archive_rooms (id TEXT PRIMARY KEY, title TEXT NOT NULL, opened INTEGER NOT NULL, touched INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS archive_rooms_order ON archive_rooms (opened DESC,id DESC);

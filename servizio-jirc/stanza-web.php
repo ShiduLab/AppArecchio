@@ -92,6 +92,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
 </aside>
 </section>
 <dialog id="manualShare" aria-labelledby="shareLabel"><h2 id="shareLabel">Link della stanza</h2><p>Copia il link e invialo a chi vuoi invitare.</p><input id="shareUrl" type="url" readonly aria-label="Link della stanza"><button id="closeShare" type="button">Chiudi</button></dialog>
+<dialog id="supportDialog" aria-labelledby="supportTitle"><h2 id="supportTitle">Assistenza @jircOp</h2>
+<form id="supportForm"><label for="supportReason">Motivo della richiesta</label>
+<textarea id="supportReason" rows="4" maxlength="1500" required></textarea>
+<p>La richiesta sarà inviata in privato. Attendi che venga presa in carico.</p>
+<p id="supportStatus" role="status"></p><button>Invia</button> <button id="supportClose" type="button">Chiudi</button></form></dialog>
 <script nonce="<?=$nonce?>">
 (() => {
   const params = new URL(location.href).searchParams;
@@ -170,6 +175,29 @@ button{appearance:none}::placeholder{color:#93b5b0}
   let key, self, cursor = 0, timer, polling = false, failed = false, leaving = false, resuming = false;
   let active = 'all', names = new Map(), memberSignature = '', sending = false;
   let privateNoticeSequence = 0;
+  let supportId, supportNonce, supportText;
+  const supportKey = storageKey + ':support';
+  try { supportId = Number(sessionStorage.getItem(supportKey)) || undefined; } catch {}
+  get('supportClose').addEventListener('click',() => get('supportDialog').close());
+  get('supportForm').addEventListener('submit',async event => {
+    event.preventDefault();
+    const reason = get('supportReason').value.trim(), button = event.submitter;
+    if (!key || !reason) return;
+    if (reason !== supportText) { supportText = reason; supportNonce = crypto.randomUUID(); }
+    button.disabled = true;
+    try {
+      const {id} = await send('jirc-support-call',{reason,nonce:supportNonce});
+      supportId = id; supportNonce = undefined; supportText = undefined;
+      try { sessionStorage.setItem(supportKey,String(id)); } catch {}
+      event.target.reset();
+      get('supportDialog').close();
+      remember({id:'support:' + id,to:'all',from:self,notice:'Richiesta di assistenza inviata in privato a @jircOp. In attesa di presa in carico.'});
+      select('all',false);
+    } catch (error) {
+      get('supportStatus').textContent = error.message === '429' ? 'Hai già inviato una richiesta da poco. Attendi la risposta.'
+        : 'Invio non riuscito. Il motivo è ancora qui.';
+    } finally { button.disabled = false; }
+  });
   const noticeTime = new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'medium'});
 
   async function send(action, data) {
@@ -428,9 +456,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!key || polling || leaving) return;
     polling = true;
     try {
-      const data = await send('inbox', {after:cursor, includeSentText:true});
+      const data = await send('inbox', {after:cursor, includeSentText:true, supportId});
       if (!key || leaving) return;
       self = data.self;
+      if (supportId && data.supportClaimed) {
+        remember({id:'support-claimed:' + supportId,to:'all',from:self,notice:'@jircOp ha preso in carico la tua richiesta di assistenza.'});
+        supportId = undefined;
+        try { sessionStorage.removeItem(supportKey); } catch {}
+      }
       invite ||= data.invite;
       get('shareRoom').hidden = !invite;
       updateMembers(data.members);
@@ -585,6 +618,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!key || !text || sending || to === 'previous') return;
     const [verb] = text.split(/\s+/,1);
     const localCommand = verb.toLowerCase();
+    if (localCommand === '/call') {
+      if (!/^\/call\s+@jircOp$/i.test(text)) { status.textContent = 'Uso: /call @jircOp'; return; }
+      drafts.delete(to); message.value = '';
+      get('supportStatus').textContent = '';
+      get('supportDialog').showModal();
+      get('supportReason').focus();
+      return;
+    }
     const argumentsText = text.slice(verb.length).trim();
     const bare = argumentsText.replace(/^[@+]/,'');
     const localNick = [...names.values()].map(name => name.replace(/^[@+]/,''))
@@ -615,7 +656,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       if (localCommand === '/invite') get('shareRoom').click();
       if (localCommand === '/help') {
         const role = names.get(self);
-        status.textContent = 'Comandi: /query, /msg, /names, /part, /invite, /topic.'
+        status.textContent = 'Comandi: /query, /msg, /names, /part, /invite, /topic, /call @jircOp.'
           + (role?.startsWith('@') ? ' Operatori: /kick, /ban, /kb, /op, /mute, /unmute.' : '')
           + (adminRoom ? ' jircOp: /whois, /permban.' : '');
       }

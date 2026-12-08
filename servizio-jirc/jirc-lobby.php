@@ -20,7 +20,7 @@ li{margin:.45rem 0}label{display:block}
 </style></head><body><main>
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
-<p><button id="operatorLogout" type="button">Esci dalla regia</button></p>
+<p><a href="?action=jirc">Apri jIRCNET e assistenza</a> <button id="operatorLogout" type="button">Esci dalla regia</button></p>
 <h2>/server</h2><ul id="rooms"></ul>
 <section aria-labelledby="historyTitle">
 <h2 id="historyTitle" tabindex="-1">Storico stanze</h2>

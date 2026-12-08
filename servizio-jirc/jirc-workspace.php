@@ -29,6 +29,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 #terminal table{border-collapse:collapse;white-space:normal;margin:.25rem 0 .45rem}
 #terminal th,#terminal td{padding:.15rem .8rem .15rem 0;text-align:start;vertical-align:top}
 #terminal td:last-child,#terminal th:last-child{text-align:end}
+.supportPanel{background:#172326;border:1px solid #35565a;padding:1rem}
+.supportPanel p{white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head>
 <body><main>
 <section id="landing" hidden><h1>jIRCNET</h1><p>Prima connessione a jirc.shidulab.org</p>
@@ -50,6 +52,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   const endpoint = new URL('index.php',location.href);
   const sessionKey = 'jircnet-workspace-v1';
   const rooms = new Map();
+  const supportTabs = new Map();
+  const canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
   const terminal = get('terminal'), pending = new Map(), commandHistory = [];
   let historyIndex = 0, expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
@@ -109,7 +113,9 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   }
   function updateTitle() {
     clearInterval(bannerTimer);
-    const unread = [...rooms.values()].reduce((total,room) => total + room.unread,0);
+    bannerTimer = undefined;
+    const unread = [...rooms.values()].reduce((total,room) => total + room.unread,0)
+      + [...supportTabs.values()].filter(item => item.unread).length;
     if (!document.hidden || !unread) { document.title = defaultTitle; return; }
     const text = Array.from('New msg (' + unread + ') · ' + defaultTitle + ' · ');
     offset = 0;
@@ -134,11 +140,18 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       if (room.people.length) list.push(room.title + ' [' + room.people.join(', ') + ']');
     }
     get('joined').textContent = 'Stanze aperte: ' + (list.join(' · ') || 'nessuna');
+    for (const [id,request] of supportTabs) {
+      request.panel.hidden = selected !== id;
+      request.tab.setAttribute('aria-selected',String(selected === id));
+      request.tab.textContent = 'Assistenza ' + request.nick + (request.claimed ? '' : ' (1)');
+    }
   }
   function select(id) {
     selected = id;
     const room = rooms.get(id);
     if (room && !document.hidden) room.unread = 0;
+    const request = supportTabs.get(id);
+    if (request && !document.hidden) request.unread = false;
     const url = new URL(endpoint);
     url.searchParams.set('action','jirc');
     const chan = room?.url.searchParams.get('Chan');
@@ -226,6 +239,50 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     get('inviteStatus').textContent = '';
     get('joinInvite').reset();
     if (!get('inviteDialog').open) get('inviteDialog').showModal();
+  }
+  async function refreshSupport() {
+    try {
+      const {requests} = await post('jirc-support-inbox',{});
+      let received = false;
+      for (const data of requests) {
+        const id = 'support' + data.id;
+        if (supportTabs.has(id)) {
+          const item = supportTabs.get(id);
+          item.claimed = data.claimed;
+          item.button.disabled = Boolean(data.claimed);
+          item.button.textContent = data.claimed ? 'Presa in carico' : 'Prendi in carico';
+          continue;
+        }
+        if (data.claimed) continue;
+        const tab = document.createElement('button'), panel = document.createElement('section');
+        tab.id = id + 'Tab'; panel.id = id + 'Panel'; panel.className = 'supportPanel';
+        tab.setAttribute('role','tab'); tab.setAttribute('aria-controls',panel.id);
+        panel.setAttribute('role','tabpanel'); panel.setAttribute('aria-labelledby',tab.id);
+        tab.addEventListener('click',() => select(id));
+        const heading = document.createElement('h2'), time = document.createElement('p');
+        const reason = document.createElement('p'), button = document.createElement('button'), feedback = document.createElement('p');
+        heading.textContent = data.nick + ' · ' + data.channel;
+        time.textContent = new Date(data.created).toLocaleString('it-IT',{timeZone:'Europe/Rome'});
+        reason.textContent = data.reason; button.textContent = 'Prendi in carico';
+        feedback.setAttribute('role','status');
+        const item = {tab,panel,nick:data.nick,button,claimed:null,unread:true};
+        button.addEventListener('click',async () => {
+          button.disabled = true;
+          try {
+            const result = await post('jirc-support-claim',{id:data.id});
+            item.claimed = result.claimed; button.textContent = 'Presa in carico'; render();
+          } catch { feedback.textContent = 'Presa in carico non riuscita.'; button.disabled = false; }
+        });
+        panel.append(heading,time,reason,button,feedback);
+        get('channels').append(panel); get('tabs').append(tab); supportTabs.set(id,item);
+        received = true;
+        write('Nuova richiesta privata di assistenza da ' + data.nick + ' in ' + data.channel + '.');
+      }
+      if (supportTabs.size) {
+        get('landing').hidden = true; get('tabs').hidden = false; render();
+        if (document.hidden && received) updateTitle();
+      }
+    } catch {}
   }
   get('cancelInvite').addEventListener('click',() => get('inviteDialog').close());
   get('joinInvite').addEventListener('submit',event => {
@@ -317,5 +374,11 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   if (!nick && !rooms.size && !requested.searchParams.has('Chan')) {
     get('landing').hidden = false; get('tabs').hidden = true; get('server').hidden = true;
   } else render();
+  if (canReadSupport) {
+    get('landing').hidden = true; get('tabs').hidden = false; render();
+    refreshSupport();
+    setInterval(refreshSupport,4000);
+    document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshSupport(); });
+  }
 })();
 </script></body></html>

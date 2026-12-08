@@ -77,6 +77,18 @@ function valueOf(string $kind, mixed $value): mixed {
 }
 
 function apply(PDO $db, array &$rooms, string $action, array $body, int $now): array {
+    if ($action === 'jirc-support-inbox') {
+        return ['requests'=>$db->query('SELECT id,channel,nick,reason,created,claimed FROM jirc_support
+            ORDER BY claimed IS NOT NULL, id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC)];
+    }
+    if ($action === 'jirc-support-claim') {
+        $id = $body['id'] ?? null;
+        if (!is_int($id) || $id < 1) fail(400);
+        $row = historyQuery($db,'SELECT claimed FROM jirc_support WHERE id=?',[$id])->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) fail(404);
+        historyQuery($db,'UPDATE jirc_support SET claimed=? WHERE id=? AND claimed IS NULL',[$now,$id]);
+        return ['claimed'=>$row['claimed'] ?? $now];
+    }
     if ($action === 'jirc-join-channel') {
         if (jircGloballyBanned($db,jircIp())) fail(451);
         $name = $body['chan'] ?? null;
@@ -162,6 +174,20 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         if (isset($room['bannedIp'][digest($address)]) || jircGloballyBanned($db,$address)) fail(451);
     }
     if ($action === 'jirc-command') return jircCommand($db,$rooms,$roomId,$self,$body['line'] ?? null,$now);
+    if ($action === 'jirc-support-call') {
+        $reason = $body['reason'] ?? null;
+        $nonce = $body['nonce'] ?? null;
+        if (!is_string($reason) || !is_string($nonce) || !preg_match('/^[a-f0-9-]{36}$/D',$nonce)) fail(400);
+        $reason = trim($reason);
+        if (!preg_match('/^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]{1,1500}$/uD',$reason)) fail(400);
+        $older = historyQuery($db,'SELECT id FROM jirc_support WHERE room=? AND requester=? AND nonce=?',[$roomId,$self,$nonce])->fetchColumn();
+        if ($older !== false) return ['id'=>(int)$older];
+        $recent = historyQuery($db,'SELECT 1 FROM jirc_support WHERE room=? AND requester=? AND created>?',[$roomId,$self,$now-30000])->fetchColumn();
+        if ($recent !== false) fail(429);
+        historyQuery($db,'INSERT INTO jirc_support (room,requester,nonce,channel,nick,reason,created) VALUES (?,?,?,?,?,?,?)',
+            [$roomId,$self,$nonce,$room['title'] ?? 'Stanza AppArecchio',jircDisplayName($room['members'][$self]),$reason,$now]);
+        return ['id'=>(int)$db->lastInsertId()];
+    }
     if ($action === 'jirc-whois') {
         if (($room['members'][$self]['role'] ?? '') !== 'admin' || !jircSignedIn()) fail(403);
         $target = $body['target'] ?? '';
@@ -307,7 +333,13 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
             $event['target'] = $date->setTimezone(new DateTimeZone('Europe/Rome'))->format('H:i:s d/m/y');
         }
         unset($event);
-        return ['self'=>$self,'invite'=>$room['invite'] ?? null,'members'=>$members,'events'=>$page,'counts'=>$counts];
+        $result = ['self'=>$self,'invite'=>$room['invite'] ?? null,'members'=>$members,'events'=>$page,'counts'=>$counts];
+        if ($includeSentText && is_int($body['supportId'] ?? null)) {
+            $request = historyQuery($db,'SELECT claimed FROM jirc_support WHERE id=? AND room=? AND requester=?',
+                [$body['supportId'],$roomId,$self])->fetch(PDO::FETCH_ASSOC);
+            if ($request !== false) $result['supportClaimed'] = $request['claimed'] !== null;
+        }
+        return $result;
     }
     fail(404);
 }
@@ -351,10 +383,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-login','jirc-logout','jirc-resume','jirc-leave','jirc-support-call','jirc-support-inbox','jirc-support-claim'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
-if (in_array($action,['jirc-list','jirc-admin-join','jirc-history'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
+if (in_array($action,['jirc-list','jirc-admin-join','jirc-history','jirc-support-inbox','jirc-support-claim'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
 try {
     $raw = file_get_contents('php://input', false, null, 0, MAX_BYTES+1);
     if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
