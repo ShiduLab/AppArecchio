@@ -74,7 +74,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <?php if (isset($record['title'])): ?>
 <label for="nickPassword">Password del nick</label>
 <input id="nickPassword" type="password" autocomplete="current-password" minlength="8" maxlength="72" required>
-<label><input id="registerNick" type="checkbox"> Prima volta? Registra il nick con questa password.</label>
+<label><input id="registerNick" type="checkbox"> Spuntare in caso di prima Registrazione</label>
 <?php endif; ?>
 <button>Entra nella stanza</button>
 </form>
