@@ -11,7 +11,6 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; 
 <style nonce="<?=$nonce?>">
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101719;color:#b8e3dc;--accent:#8ae5e6}
 body{margin:0}main{max-width:90rem;margin:auto;padding:.65rem;box-sizing:border-box}
-#landing{max-width:40rem;margin:3rem auto;padding:1rem;background:#172326;border:1px solid #35565a;border-radius:.6rem}
 [hidden]{display:none!important}h1,h2{color:var(--accent);margin:.35rem 0}h1{font-size:1.55rem}h2{font-size:1.15rem}
 nav{display:flex;gap:.35rem;overflow:auto;padding:.3rem .1rem;margin-bottom:.6rem}nav button{white-space:nowrap}
 button,input{font:inherit;color:inherit;background:#17282b;border:1px solid #527c7e;border-radius:.4rem;padding:.45rem .65rem}
@@ -33,9 +32,6 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 .supportPanel p{white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head>
 <body><main>
-<section id="landing" hidden><h1>jIRCNET</h1><p>Prima connessione a jirc.shidulab.org</p>
-<form id="connect"><input id="firstNick" aria-label="Nickname" autocomplete="nickname" maxlength="50" required><button>Connetti</button></form>
-<a href="?action=jirc-login">J IRC Operator</a></section>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
 <section id="server" role="tabpanel" aria-labelledby="serverTab">
 <header id="consoleHead"><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p></header>
@@ -58,17 +54,6 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   let historyIndex = 0, expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
   const defaultTitle = document.title;
-  get('connect').addEventListener('submit',event => {
-    event.preventDefault();
-    const name = get('firstNick').value.trim();
-    if (!name || /[@\p{C}]/u.test(name)) { get('firstNick').focus(); return; }
-    try { sessionStorage.setItem('jircnet-nick',name); } catch {}
-    nick = name;
-    get('landing').hidden = true; get('tabs').hidden = false;
-    write('Nick scelto: ' + name);
-    select('server');
-    get('line').focus();
-  });
   function appendOutput(row) {
     terminal.append(row);
     if (terminal.childElementCount > 300) terminal.firstElementChild.remove();
@@ -279,7 +264,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         write('Nuova richiesta privata di assistenza da ' + data.nick + ' in ' + data.channel + '.');
       }
       if (supportTabs.size) {
-        get('landing').hidden = true; get('tabs').hidden = false; render();
+        render();
         if (document.hidden && received) updateTitle();
       }
     } catch {}
@@ -357,25 +342,22 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     for (const url of saved) { try { open(url,false); } catch {} }
   } catch {}
   if (requested.searchParams.has('invito') || requested.searchParams.has('operatore')) {
-    try { open(requested); } catch { write('Invito non valido.'); }
+    try { open(requested,requested.searchParams.has('invito') && !requested.searchParams.has('operatore')); }
+    catch { write('Invito non valido.'); }
   } else if (requested.searchParams.has('Chan')) {
     const name = requested.searchParams.get('Chan');
-    const room = [...rooms].find(([,item]) => item.url.searchParams.get('Chan') === name);
-    if (room) select(room[0]);
-    else write('#' + name + ' è una stanza a invito.');
+    if (![...rooms.values()].some(item => item.url.searchParams.get('Chan') === name)) {
+      write('Per aprire #' + name + ', usa /join #' + name + ' o il suo link di invito.');
+    }
   }
   write('Server jirc.shidulab.org');
   write('Usa /join #chan per entrare o creare un canale. /help mostra i comandi.');
   const login = document.createElement('a');
   login.href = '?action=jirc-login'; login.textContent = 'J IRC Operator';
   terminal.append(login);
-  render();
   try { nick ||= sessionStorage.getItem('jircnet-nick') || ''; } catch {}
-  if (!nick && !rooms.size && !requested.searchParams.has('Chan')) {
-    get('landing').hidden = false; get('tabs').hidden = true; get('server').hidden = true;
-  } else render();
+  render();
   if (canReadSupport) {
-    get('landing').hidden = true; get('tabs').hidden = false; render();
     refreshSupport();
     setInterval(refreshSupport,4000);
     document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshSupport(); });
