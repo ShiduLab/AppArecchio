@@ -460,8 +460,10 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         if (details.length) writeChannels(details);
         else write('Nessun canale attivo.');
       } else if (command === '/join') {
-        const isPublic = /\s+\+public$/i.test(args), name = args.replace(/\s+\+public$/i,'');
-        if (!/^#\S/.test(name)) { write('Uso: /join #chan'); return; }
+        const isPublic = /\s+\+public$/i.test(args);
+        const label = args.replace(/\s+\+public$/i,'').replace(/^#/,'').trim();
+        if (!label || label.includes('#')) { write('Uso: /join NomeCanale oppure /join #NomeCanale'); return; }
+        const name = '#' + label;
         const existing = [...rooms].find(([,room]) => room.title.toLowerCase() === name.toLowerCase());
         if (existing && !isPublic) { select(existing[0]); return; }
         const result = await post('jirc-join-channel',{chan:name,public:isPublic});
