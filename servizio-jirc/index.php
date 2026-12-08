@@ -102,10 +102,11 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         return ['claimed'=>$row['claimed'] ?? $now];
     }
     if ($action === 'jirc-join-channel') {
-        if (jircGloballyBanned($db,jircIp())) fail(451);
+        $operator = jircSignedIn();
+        if (!$operator && jircGloballyBanned($db,jircIp())) fail(451);
         $name = $body['chan'] ?? null;
         if (!is_string($name) || !preg_match('/^#[^#\p{C}@]{1,49}$/uD',$name) || trim(substr($name,1)) === '') fail(400);
-        $result = jircNew($rooms,['title'=>$name],$now);
+        $result = jircNew($rooms,['title'=>$name],$now,$operator);
         if ($result['state'] === 'created' && ($body['public'] ?? false) === true) {
             $rooms[digest($result['invite'])]['public'] = true;
         }

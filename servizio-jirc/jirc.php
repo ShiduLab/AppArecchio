@@ -103,12 +103,17 @@ function jircLabel(mixed $value): string {
     return $value;
 }
 
-function jircNew(array &$rooms, array $body, int $now): array {
+function jircNew(array &$rooms, array $body, int $now, bool $operator = false): array {
     $chan = trim(ltrim(jircLabel($body['title'] ?? null),'#'));
     if ($chan === '' || str_contains($chan,'#')) fail(400);
     $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
         && preg_match('~^'.preg_quote($chan,'~').'$~iuD',trim(ltrim($room['title'],'#'))));
     if ($matches) {
+        if ($operator) {
+            $preferred = array_filter($matches,static fn($room)=>!empty($room['persistent']));
+            $id = array_key_first($preferred ?: $matches);
+            return ['state'=>'operator','id'=>$id,'chan'=>ltrim($matches[$id]['title'],'#')];
+        }
         $room = reset($matches);
         $existing = ['state'=>'invite','chan'=>ltrim($room['title'],'#')];
         if (count($matches) === 1 && !empty($room['public']) && validToken($room['invite'] ?? null)) {

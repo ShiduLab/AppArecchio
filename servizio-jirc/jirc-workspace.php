@@ -116,7 +116,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   function render() {
     get('server').hidden = selected !== 'server';
     get('serverTab').setAttribute('aria-selected',String(selected === 'server'));
-    get('identity').textContent = nick ? 'Nick ' + nick + ' · Server jirc.shidulab.org'
+    const serverNick = canReadSupport ? '@jircOp' : nick;
+    get('identity').textContent = serverNick ? 'Nick ' + serverNick + ' · Server jirc.shidulab.org'
       : 'Server jirc.shidulab.org · Scegli un nickname entrando in un canale.';
     const list = [];
     for (const [id,room] of rooms) {
@@ -378,6 +379,12 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         const existing = [...rooms].find(([,room]) => room.title.toLowerCase() === name.toLowerCase());
         if (existing && !isPublic) { select(existing[0]); return; }
         const result = await post('jirc-join-channel',{chan:name,public:isPublic});
+        if (result.state === 'operator') {
+          const url = new URL(endpoint);
+          url.searchParams.set('operatore',result.id);
+          open(url);
+          return;
+        }
         if (result.state === 'invite') {
           write('#' + result.chan + ' esiste già ed è a invito.');
           requestInvite(result.chan);
