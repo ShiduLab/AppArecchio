@@ -278,7 +278,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     op:'ha oppato',kick:'ha kickato',ban:'ha bannato',kb:'ha espulso e bannato',
     mute:'ha silenziato',unmute:'ha riattivato',permban:'ha bannato dalla rete',
     topic:'ha impostato il topic:',join:'è entrato',leave:'ha lasciato la stanza:',
-    'ping-timeout':"ha lasciato la stanza: 'Server Ping timeout'",'pull-op':'ha ereditato il ruolo di operatore da'
+    'ping-timeout':"ha lasciato la stanza: 'Server Ping timeout'",'pull-op':'ha oppato'
   };
   async function refreshNotices() {
     if (readingNotices) return;
@@ -288,7 +288,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       do {
         page = await post('jirc-service-feed',{after:noticeCursor});
         for (const {action,actor,target,room,time,reason} of page.notices) {
-          const nick = action === 'op' ? '@' + target.replace(/^[@+]/,'')
+          const nick = action === 'op' || action === 'pull-op' ? '@' + target.replace(/^[@+]/,'')
             : action === 'kick' && !/^[@+]/.test(target) ? '+' + target : target;
           const detail = action === 'leave' ? "'Disconnected'" : nick;
           const extra = reason && action !== 'ping-timeout' ? ' [' + reason + ']' : '';
