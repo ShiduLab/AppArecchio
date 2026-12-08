@@ -4,7 +4,7 @@ $nonce=base64_encode(random_bytes(18));
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; style-src 'nonce-$nonce'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' " . JIRC_PHONE_SCRIPTS . "; style-src 'nonce-$nonce' " . JIRC_PHONE_STYLE . "; img-src 'self' https://www.shidulab.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 ?><!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?> · ShiduLab</title>
@@ -17,7 +17,7 @@ li{margin:.45rem 0}label{display:block}
 #historyRows p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2rem 0 .8rem}
 #historyRows small{color:#b9cfc4}#historyRows li{margin:.7rem 0}
 #historyNav{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-</style></head><body><main>
+</style><?php jircPhone($nonce); ?></head><body><main>
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
 <p><a href="?action=jirc">Apri jIRCNET e assistenza</a> <button id="operatorLogout" type="button">Esci dalla regia</button></p>

@@ -87,12 +87,30 @@ function jircLogout(): array {
     return ['ok'=>true];
 }
 
+const JIRC_PHONE_SCRIPTS = 'https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js';
+const JIRC_PHONE_STYLE = 'https://www.shidulab.org/panoramio.css';
+
+function jircPhone(string $nonce): void {
+    ?>
+<script type="module" nonce="<?=$nonce?>">
+  if (window.top === window.self) {
+    await import('https://www.shidulab.org/panoramio.js?v=1.5');
+    const phone = document.querySelector('[data-panoramio-host]')?.shadowRoot;
+    for (const link of phone?.querySelectorAll('a[href^="http:"], a[href^="https:"]') ?? []) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+  }
+</script>
+    <?php
+}
+
 function jircLoginPage(): never {
     $nonce = base64_encode(random_bytes(18));
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; style-src 'nonce-$nonce'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' " . JIRC_PHONE_SCRIPTS . "; style-src 'nonce-$nonce' " . JIRC_PHONE_STYLE . "; img-src 'self' https://www.shidulab.org; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     ?>
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -101,7 +119,7 @@ function jircLoginPage(): never {
 :root{color-scheme:dark;background:#101719;color:#edf7f2;font:1rem system-ui}main{width:min(27rem,calc(100% - 2rem));margin:3rem auto}
 form{display:grid;gap:.45rem;background:#192527;border:1px solid #536961;padding:1rem;border-radius:.6rem}
 input,button{font:inherit;padding:.55rem;border-radius:.35rem}button{margin-top:.55rem}a{color:#9aefc3}
-</style></head>
+</style><?php jircPhone($nonce); ?></head>
 <body><main><h1>Accesso J-IRC Operator</h1>
 <form id="login">
 <label for="user">Nome utente</label><input id="user" autocomplete="username" required maxlength="128" autofocus>

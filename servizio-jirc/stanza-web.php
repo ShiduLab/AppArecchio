@@ -8,7 +8,7 @@ header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 $embedded = ($_GET['embedded'] ?? '') === '1';
 $ancestors = $embedded ? "'self'" : "'none'";
-header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' https://www.shidulab.org/panoramio.js https://www.shidulab.org/panoramio-config.js; style-src 'nonce-$nonce' https://www.shidulab.org/panoramio.css; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors $ancestors; form-action 'none'");
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' " . JIRC_PHONE_SCRIPTS . "; style-src 'nonce-$nonce' " . JIRC_PHONE_STYLE . "; img-src 'self' https://www.shidulab.org; connect-src 'self'; base-uri 'none'; frame-ancestors $ancestors; form-action 'none'");
 $channelTitle = $valid ? ('#' . ltrim($title ?? 'AppArecchio','#')) : 'Stanza AppArecchio';
 ?><!doctype html>
 <html lang="it">
@@ -54,8 +54,9 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
 }
 button{appearance:none}::placeholder{color:#93b5b0}
 #status a{color:var(--accent)}
+@media(max-width:100rem){#messageForm{padding-inline-end:max(4.5rem,calc(env(safe-area-inset-right) + 3.5rem))}}
 </style>
-<script type="module" src="https://www.shidulab.org/panoramio.js?v=1.5"></script>
+<?php jircPhone($nonce); ?>
 </head>
 <body>
 <main>

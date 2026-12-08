@@ -4,7 +4,7 @@ $nonce = base64_encode(random_bytes(18));
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce'; style-src 'nonce-$nonce'; connect-src 'self'; frame-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' " . JIRC_PHONE_SCRIPTS . "; style-src 'nonce-$nonce' " . JIRC_PHONE_STYLE . "; connect-src 'self'; frame-src 'self'; img-src 'self' https://www.shidulab.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 ?><!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>jIRCNET · ShiduLab</title><link rel="icon" href="/favicon.ico">
@@ -23,6 +23,7 @@ button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046
 #terminal{overflow:auto;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
 #terminal div{min-height:1.5em}#terminal .input{color:var(--accent)}
 #command{border-top:1px solid #35565a;padding:.45rem .8rem;margin:0;align-items:center}
+@media(max-width:100rem){body:has([data-panoramio-host]) #command{padding-inline-end:max(4.5rem,calc(env(safe-area-inset-right) + 3.5rem))}}
 #command input{background:#0b1113}dialog{background:#172326;color:inherit;border:1px solid #527c7e;border-radius:.4rem}
 form{display:flex;gap:.5rem;flex-wrap:wrap;margin:.65rem 0}form input{flex:1;min-width:9rem}
 iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
@@ -32,7 +33,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 #terminal td:last-child,#terminal th:last-child{text-align:end}
 .supportPanel{background:#172326;border:1px solid #35565a;padding:1rem}
 .supportPanel p{white-space:pre-wrap;overflow-wrap:anywhere}
-</style></head>
+</style><?php jircPhone($nonce); ?></head>
 <body><main>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
 <section id="server" role="tabpanel" aria-labelledby="serverTab">
