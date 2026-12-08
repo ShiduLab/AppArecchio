@@ -213,7 +213,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     group.append(tab,close); queryTabs.append(group); queryTabs.hidden = false;
     queryControls.set(id,{tab,name});
   }
-  let supportId, supportNonce, supportText;
+  let supportId, supportNonce, supportText, checkingSupport = false;
   const supportKey = storageKey + ':support';
   try { supportId = Number(sessionStorage.getItem(supportKey)) || undefined; } catch {}
   get('supportClose').addEventListener('click',() => get('supportDialog').close());
@@ -232,7 +232,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       remember({id:'support:' + id,to:'all',from:self,notice:'Richiesta di assistenza inviata in privato a @jircOp. In attesa di presa in carico.'});
       select('all',false);
     } catch (error) {
-      get('supportStatus').textContent = error.message === '429' ? 'Hai già inviato una richiesta da poco. Attendi la risposta.'
+      get('supportStatus').textContent = error.message === '409' ? 'Hai già un ticket aperto. Attendi che @jircOp lo chiuda.'
         : 'Invio non riuscito. Il motivo è ancora qui.';
     } finally { button.disabled = false; }
   });
@@ -556,8 +556,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
       canReadArchive = role === 'operator' || role === 'admin';
       if (!canReadArchive) loadArchive.hidden = true;
       else if (!archiveStarted) { archiveStarted = true; restoreArchive(); }
-      if (supportId && data.supportClaimed) {
+      if (supportId && data.supportClaimed && !data.supportClosed) {
         remember({id:'support-claimed:' + supportId,to:'all',from:self,notice:'@jircOp ha preso in carico la tua richiesta di assistenza.'});
+      }
+      if (supportId && data.supportClosed) {
+        remember({id:'support-closed:' + supportId,to:'all',from:self,notice:'@jircOp ha chiuso il ticket #' + supportId + '.'});
         supportId = undefined;
         try { sessionStorage.removeItem(supportKey); } catch {}
       }
@@ -750,10 +753,35 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const localCommand = verb.toLowerCase();
     if (localCommand === '/call') {
       if (!/^\/call\s+@jircOp$/i.test(text)) { status.textContent = 'Uso: /call @jircOp'; return; }
+      if (checkingSupport) return;
+      checkingSupport = true;
       drafts.delete(to); message.value = '';
-      get('supportStatus').textContent = '';
-      get('supportDialog').showModal();
-      get('supportReason').focus();
+      try {
+        const {open} = await send('jirc-support-status',{});
+        if (open !== null) {
+          status.textContent = 'Hai già il ticket #' + open + ' aperto. Attendi che @jircOp lo chiuda.';
+          return;
+        }
+        get('supportStatus').textContent = '';
+        if (!get('supportDialog').open) get('supportDialog').showModal();
+        get('supportReason').focus();
+      } catch { status.textContent = 'Impossibile controllare i ticket. Riprova.'; }
+      finally { checkingSupport = false; }
+      return;
+    }
+    if (localCommand === '/ticket') {
+      if (!/^\/ticket\s+close$/i.test(text) || to === 'all') {
+        status.textContent = 'Usa /Ticket close nella query privata con il richiedente.';
+        return;
+      }
+      drafts.delete(to); message.value = '';
+      try {
+        const {id} = await send('jirc-support-close-query',{target:to});
+        status.textContent = 'Ticket #' + id + ' chiuso.';
+        signal('jirc-ticket-closed',{id});
+      } catch (error) {
+        status.textContent = ({403:'Comando riservato a @jircOp.',404:'Nessun ticket aperto per questo utente.'})[error.message] || 'Chiusura non riuscita.';
+      }
       return;
     }
     const argumentsText = text.slice(verb.length).trim();

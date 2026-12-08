@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS jirc_login_failures (ip TEXT PRIMARY KEY, attempts IN
 CREATE TABLE IF NOT EXISTS jirc_support (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, requester TEXT NOT NULL, nonce TEXT NOT NULL,
     channel TEXT NOT NULL, nick TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL,
-    claimed INTEGER, UNIQUE(room,requester,nonce)
+    claimed INTEGER, closed INTEGER, owner TEXT, UNIQUE(room,requester,nonce)
 );
 CREATE TABLE IF NOT EXISTS jirc_global_bans (ip TEXT PRIMARY KEY, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS archive_rooms (id TEXT PRIMARY KEY, title TEXT NOT NULL, opened INTEGER NOT NULL, touched INTEGER NOT NULL);
@@ -57,6 +57,29 @@ CREATE TABLE IF NOT EXISTS archive_moderation (
 );
 CREATE INDEX IF NOT EXISTS archive_moderation_room ON archive_moderation (room,id DESC);
 SQL);
+    $columns = $db->query('PRAGMA table_info(jirc_support)')->fetchAll(PDO::FETCH_ASSOC);
+    $names = array_column($columns,'name');
+    if (!in_array('closed',$names,true)) $db->exec('ALTER TABLE jirc_support ADD COLUMN closed INTEGER');
+    if (!in_array('owner',$names,true)) $db->exec('ALTER TABLE jirc_support ADD COLUMN owner TEXT');
+    $db->exec('CREATE UNIQUE INDEX IF NOT EXISTS jirc_support_open_owner ON jirc_support(owner) WHERE closed IS NULL');
+}
+
+function supportOwner(array $person,string $id): string {
+    return ($person['role'] ?? '') === 'admin' ? 'admin' : jircMuteKey($person,$id);
+}
+
+function historyOpenSupport(PDO $db,array $person,string $room,string $id): ?int {
+    $row = historyQuery($db,"SELECT id FROM jirc_support WHERE closed IS NULL AND (owner=? OR
+        (owner IS NULL AND ((room=? AND requester=?) OR (? AND ltrim(nick,'@+')=? COLLATE NOCASE))))
+        ORDER BY id LIMIT 1",[supportOwner($person,$id),$room,$id,(int)isset($person['account']),$person['name']])->fetchColumn();
+    return $row === false ? null : (int)$row;
+}
+
+function historyCloseSupport(PDO $db,int $id,int $now): array {
+    $row = historyQuery($db,'SELECT closed FROM jirc_support WHERE id=?',[$id])->fetch(PDO::FETCH_ASSOC);
+    if ($row === false) fail(404);
+    historyQuery($db,'UPDATE jirc_support SET closed=? WHERE id=? AND closed IS NULL',[$now,$id]);
+    return ['id'=>$id,'closed'=>$row['closed'] ?? $now];
 }
 
 function historyStoredRooms(?PDO $db = null): array {

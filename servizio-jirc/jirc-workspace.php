@@ -132,7 +132,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     for (const [id,request] of supportTabs) {
       request.panel.hidden = selected !== id;
       request.tab.setAttribute('aria-selected',String(selected === id));
-      request.tab.textContent = 'Assistenza ' + request.nick + (request.claimed ? '' : ' (1)');
+      request.tab.textContent = 'Assistenza #' + request.id + ' ' + request.nick + (request.claimed ? '' : ' (1)');
     }
   }
   function select(id) {
@@ -230,6 +230,9 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     } else if (data.type === 'jirc-closed') {
       room.people = [];
       room.role = null;
+    } else if (data.type === 'jirc-ticket-closed') {
+      removeSupport(data.id);
+      write('Ticket #' + data.id + ' chiuso.');
     } else if (data.type === 'jirc-terminal-command') {
       execute(data.line);
     } else if (data.type === 'jirc-terminal-result') {
@@ -341,10 +344,24 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       }
     } finally { readingNotices = false; }
   }
+  function removeSupport(number) {
+    const id = 'support' + number, item = supportTabs.get(id);
+    if (!item) return;
+    item.tab.remove(); item.panel.remove(); supportTabs.delete(id);
+    if (selected === id) select('server');
+    else render();
+  }
+  async function closeSupport(number) {
+    await post('jirc-support-close',{id:number});
+    removeSupport(number);
+    write('Ticket #' + number + ' chiuso.');
+  }
   async function refreshSupport() {
     try {
       const {requests} = await post('jirc-support-inbox',{});
       let received = false;
+      const activeRequests = new Set(requests.map(data => 'support' + data.id));
+      for (const [id,item] of supportTabs) if (!activeRequests.has(id)) removeSupport(item.id);
       for (const data of requests) {
         const id = 'support' + data.id;
         if (supportTabs.has(id)) {
@@ -354,7 +371,6 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
           item.button.textContent = data.claimed ? 'Presa in carico' : 'Prendi in carico';
           continue;
         }
-        if (data.claimed) continue;
         const tab = document.createElement('button'), panel = document.createElement('section');
         tab.id = id + 'Tab'; panel.id = id + 'Panel'; panel.className = 'supportPanel';
         tab.setAttribute('role','tab'); tab.setAttribute('aria-controls',panel.id);
@@ -362,11 +378,13 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         tab.addEventListener('click',() => select(id));
         const heading = document.createElement('h2'), time = document.createElement('p');
         const reason = document.createElement('p'), button = document.createElement('button'), feedback = document.createElement('p');
-        heading.textContent = data.nick + ' · ' + data.channel;
+        heading.textContent = 'Ticket #' + data.id + ' · ' + data.nick + ' · ' + data.channel;
         time.textContent = new Date(data.created).toLocaleString('it-IT',{timeZone:'Europe/Rome'});
-        reason.textContent = data.reason; button.textContent = 'Prendi in carico';
+        reason.textContent = data.reason;
+        button.textContent = data.claimed ? 'Presa in carico' : 'Prendi in carico';
+        button.disabled = Boolean(data.claimed);
         feedback.setAttribute('role','status');
-        const item = {tab,panel,nick:data.nick,button,claimed:null,unread:true};
+        const item = {id:data.id,tab,panel,nick:data.nick,button,claimed:data.claimed,unread:!data.claimed};
         button.addEventListener('click',async () => {
           button.disabled = true;
           try {
@@ -374,10 +392,29 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
             item.claimed = result.claimed; button.textContent = 'Presa in carico'; render();
           } catch { feedback.textContent = 'Presa in carico non riuscita.'; button.disabled = false; }
         });
-        panel.append(heading,time,reason,button,feedback);
+        const command = document.createElement('form'), field = document.createElement('input');
+        const submit = document.createElement('button');
+        field.placeholder = '/Ticket close';
+        field.setAttribute('aria-label','Comando del ticket #' + data.id);
+        field.required = true;
+        submit.textContent = 'Invia';
+        command.append(field,submit);
+        command.addEventListener('submit',async event => {
+          event.preventDefault();
+          if (!/^\/ticket\s+close$/i.test(field.value.trim())) {
+            feedback.textContent = 'Usa /Ticket close.';
+            return;
+          }
+          submit.disabled = true;
+          try { await closeSupport(data.id); }
+          catch { feedback.textContent = 'Chiusura non riuscita.'; submit.disabled = false; }
+        });
+        panel.append(heading,time,reason,button,command,feedback);
         get('channels').append(panel); get('tabs').append(tab); supportTabs.set(id,item);
-        received = true;
-        write('Nuova richiesta privata di assistenza da ' + data.nick + ' in ' + data.channel + '.');
+        if (!data.claimed) {
+          received = true;
+          write('Nuova richiesta privata di assistenza #' + data.id + ' da ' + data.nick + ' in ' + data.channel + '.');
+        }
       }
       if (supportTabs.size) {
         render();
@@ -397,8 +434,18 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     const [verb] = line.split(/\s+/,1), command = verb.toLowerCase(), args = line.slice(verb.length).trim();
     if (command === '/help') {
       write('/join #chan  /join #chan +public  /chans  /names');
+      if (canReadSupport) write('/ticket numero close');
       if ([...rooms.values()].some(room => ['admin','operator'].includes(room.role))) write('/kick +nick #chan [motivo]  /op +nick #chan  /ban +nick #chan  /mute +nick #chan  /unmute +nick #chan');
       if ([...rooms.values()].some(room => room.role === 'admin')) write('/whois +nick #chan  /permban +nick #chan');
+      return;
+    }
+    if (command === '/ticket') {
+      const match = /^#?([1-9]\d*)\s+close$/i.exec(args);
+      if (!match || !Number.isSafeInteger(Number(match[1]))) { write('Uso: /ticket numero close'); return; }
+      try { await closeSupport(Number(match[1])); }
+      catch (error) {
+        write(({403:'Comando riservato a @jircOp.',404:'Ticket inesistente.'})[error.message] || 'Chiusura non riuscita.');
+      }
       return;
     }
     if (command === '/names') { write(get('joined').textContent); return; }
