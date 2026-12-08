@@ -68,7 +68,13 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <p id="status" role="status">Scegli il nickname con cui vuoi apparire nella chat.</p>
 <form id="join"<?= isset($adminRoom) ? " hidden" : "" ?>>
 <label for="nickname">Il tuo nickname</label>
-<div class="row"><input id="nickname" name="nickname" autocomplete="nickname" maxlength="50" autofocus required><button>Entra nella stanza</button></div>
+<input id="nickname" name="nickname" autocomplete="username" maxlength="50" autofocus required>
+<?php if (isset($record['title'])): ?>
+<label for="nickPassword">Password del nick</label>
+<input id="nickPassword" type="password" autocomplete="current-password" minlength="8" maxlength="72" required>
+<label><input id="registerNick" type="checkbox"> Prima volta? Registra il nick con questa password.</label>
+<?php endif; ?>
+<button>Entra nella stanza</button>
 </form>
 <section id="room" hidden aria-label="Stanza">
 <div class="chat">
@@ -107,7 +113,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 (() => {
   const params = new URL(location.href).searchParams;
   let invite = params.get('invito') || params.get('stanza');
-  const adminRoom = params.get('operatore');
+  const adminRoom = <?=json_encode($valid ? ($adminRoom ?? null) : null, JSON_HEX_TAG)?>;
   const chan = <?=json_encode($valid ? ltrim($channelTitle, '#') : null, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
   const embedded = window.parent !== window;
   const channelTitle = <?=json_encode($channelTitle, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE)?>;
@@ -327,6 +333,15 @@ button{appearance:none}::placeholder{color:#93b5b0}
   function participantName(person) {
     return (person.role === 'admin' || person.role === 'operator' ? '@' : '+') + person.name.replace(/^[@+]+/, '');
   }
+  function visibleMembers(people) {
+    const byNick = new Map();
+    for (const person of people) {
+      if (person.online === false) continue;
+      const nick = person.name.toLowerCase();
+      if (!byNick.has(nick) || person.id === self) byNick.set(nick,person);
+    }
+    return [...byNick.values()];
+  }
   function updateMembers(people) {
     const signature = JSON.stringify(people);
     if (signature === memberSignature) return;
@@ -336,7 +351,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const focused = document.activeElement?.dataset.person;
     const role = people.find(person => person.id === self)?.role;
     buttons.clear();
-    members.replaceChildren(...people.filter(person => person.online !== false).map(person => {
+    members.replaceChildren(...visibleMembers(people).map(person => {
       const row = document.createElement('li');
       if (person.id === self) {
         row.textContent = participantName(person) + ' (tu)';
@@ -543,8 +558,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       invite ||= data.invite;
       get('shareRoom').hidden = !invite;
       updateMembers(data.members);
-      signal('jirc-members', {title:channelTitle, nick:names.get(self), people:data.members
-        .filter(person => person.online !== false).map(participantName),
+      signal('jirc-members', {title:channelTitle, nick:names.get(self), people:visibleMembers(data.members).map(participantName),
         role:data.members.find(person => person.id === self)?.role});
       let newMessages = 0;
       for (const event of data.events) {
@@ -701,12 +715,22 @@ button{appearance:none}::placeholder{color:#93b5b0}
     button.disabled = true;
     status.textContent = 'Connessione in corso…';
     try {
-      key = (await send('join',{invite,name})).key;
+      const password = get('nickPassword');
+      const credentials = password ? {password:password.value,register:get('registerNick').checked} : {};
+      key = (await send('join',{invite,name,...credentials})).key;
+      if (password) { password.value = ''; get('registerNick').checked = false; }
       try { sessionStorage.setItem('jircnet-nick',name); } catch {}
       storeKey();
       openRoom();
     } catch (error) {
-      status.textContent = error.message === '403' ? 'Invito scaduto o non valido.' : error.message === '451' ? 'Accesso bloccato in questa stanza.' : error.message === '409' ? 'Nickname già in uso.' : 'Accesso non riuscito. Riprova.';
+      status.textContent = ({
+        401:'Nick o password non validi. Se è la prima volta, seleziona la registrazione.',
+        403:'Invito scaduto o non valido.',
+        409:'Nick già in uso. Per entrare con il tuo account, usa la sua password senza selezionare la registrazione.',
+        422:'Usa una password di almeno 8 caratteri e al massimo 72 byte.',
+        429:'Troppi tentativi o stanza piena. Riprova più tardi.',
+        451:'Accesso bloccato in questa stanza.'
+      })[error.message] || 'Accesso non riuscito. Riprova.';
     } finally {
       joining = false; button.disabled = false;
       if (closeRequested) leaveCurrentRoom();
@@ -835,7 +859,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!embedded || key || closeRequested || params.get('autoJoin') !== '1') return;
     try {
       const savedNick = sessionStorage.getItem('jircnet-nick');
-      if (savedNick) { get('nickname').value = savedNick; join.requestSubmit(); }
+      if (savedNick) {
+        get('nickname').value = savedNick;
+        if (get('nickPassword')) get('nickPassword').focus();
+        else join.requestSubmit();
+      }
     } catch {}
   });
 })();

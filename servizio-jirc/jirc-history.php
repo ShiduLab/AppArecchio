@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS archive_addresses (
     session INTEGER NOT NULL, ip TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
     PRIMARY KEY (session,ip)
 );
+CREATE TABLE IF NOT EXISTS jirc_account_attempts (
+    address TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jirc_accounts (
+    id INTEGER PRIMARY KEY, nick TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS archive_service (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, event INTEGER NOT NULL, notice TEXT NOT NULL,
     UNIQUE(room,event)

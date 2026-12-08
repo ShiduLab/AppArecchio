@@ -220,13 +220,24 @@ form.addEventListener('submit', async event => {
   const button = form.querySelector('button');
   button.disabled = true;
   try {
-    const {invite, chan} = await post('jirc-create',{title:get('title').value.trim()});
+    const {invite, chan, state} = await post('jirc-create',{title:get('title').value.trim()});
+    get('invitation').hidden = true;
+    if (state === 'invite') {
+      statusOutput.textContent = '#' + chan + ' esiste già ed è a invito.';
+      return;
+    }
     const link = new URL(roomUrl('Chan', chan));
     link.searchParams.set('invito', invite);
     field.value = link.href;
     get('open').href = field.value;
     get('invitation').hidden = false;
     statusOutput.textContent = 'Stanza creata.';
+    if (state === 'public') {
+      get('invitation').hidden = true;
+      const entry = document.createElement('a');
+      entry.href = link.href; entry.textContent = '#' + chan;
+      statusOutput.replaceChildren(entry,' esiste già ed è pubblico.');
+    }
   } catch {
     statusOutput.textContent = 'Creazione non riuscita. Controlla il nome e riprova.';
   } finally {

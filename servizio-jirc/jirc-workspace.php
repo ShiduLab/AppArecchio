@@ -376,12 +376,25 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         const isPublic = /\s+\+public$/i.test(args), name = args.replace(/\s+\+public$/i,'');
         if (!/^#\S/.test(name)) { write('Uso: /join #chan'); return; }
         const existing = [...rooms].find(([,room]) => room.title.toLowerCase() === name.toLowerCase());
-        if (existing) { select(existing[0]); return; }
+        if (existing && !isPublic) { select(existing[0]); return; }
         const result = await post('jirc-join-channel',{chan:name,public:isPublic});
-        if (result.state === 'invite') { write(name + ' è una stanza a invito.'); requestInvite(result.chan); return; }
+        if (result.state === 'invite') {
+          write('#' + result.chan + ' esiste già ed è a invito.');
+          requestInvite(result.chan);
+          return;
+        }
         const url = new URL(endpoint);
         url.searchParams.set('Chan',result.chan); url.searchParams.set('invito',result.invite);
-        if (result.state === 'created') write('Creato #' + result.chan);
+        if (result.state === 'created') {
+          write('Creato #' + result.chan);
+        } else {
+          const row = document.createElement('div'), entry = document.createElement('button');
+          entry.type = 'button'; entry.textContent = '#' + result.chan;
+          entry.addEventListener('click',() => open(url,true,'',true));
+          row.append(entry,' esiste già ed è pubblico.');
+          appendOutput(row);
+          if (isPublic) return;
+        }
         open(url,true,'',true);
       } else if (['/kick','/op','/ban','/kb','/mute','/unmute','/whois','/permban','/topic'].includes(command)) {
         const candidates = [...rooms.values()].filter(room => room.role);

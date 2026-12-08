@@ -105,25 +105,18 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         if (jircGloballyBanned($db,jircIp())) fail(451);
         $name = $body['chan'] ?? null;
         if (!is_string($name) || !preg_match('/^#[^#\p{C}@]{1,49}$/uD',$name) || trim(substr($name,1)) === '') fail(400);
-        $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
-            && preg_match('~^'.preg_quote($name,'~').'$~iuD','#'.ltrim($room['title'],'#')));
-        if (!$matches) {
-            $created = jircNew($rooms,['title'=>$name],$now);
-            if (($body['public'] ?? false) === true) $rooms[digest($created['invite'])]['public'] = true;
-            return $created + ['state'=>'created'];
+        $result = jircNew($rooms,['title'=>$name],$now);
+        if ($result['state'] === 'created' && ($body['public'] ?? false) === true) {
+            $rooms[digest($result['invite'])]['public'] = true;
         }
-        $room = reset($matches);
-        if (count($matches) !== 1 || empty($room['public']) || !validToken($room['invite'] ?? null)) {
-            return ['state'=>'invite','chan'=>ltrim($name,'#')];
-        }
-        return ['state'=>'public','chan'=>ltrim($room['title'],'#'),'invite'=>$room['invite']];
+        return $result;
     }
     if ($action === 'jirc-chans') {
         $channels = [];
         foreach ($rooms as $room) {
             if (!isset($room['title']) || !$room['members']) continue;
             $channels[] = ['name'=>'#' . ltrim($room['title'],'#'),
-                'topic'=>$room['topic'] ?? '', 'users'=>count($room['members'])];
+                'topic'=>$room['topic'] ?? '', 'users'=>count(jircUniqueMembers($room['members']))];
         }
         usort($channels,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
         return ['chans'=>array_values(array_unique(array_column($channels,'name'))),'details'=>$channels];
@@ -162,7 +155,9 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         if ($action === 'jirc-resume') return jircResume($joined,$now);
         if (isset($joined['title']) || isset($joined['bannedIp'])) {
             $before = $joined['members'];
-            $result = jircJoin($joined,$body,$now);
+            $account = jircAccount($db,$rooms,$body,$now);
+            if ($account === null) return ['invalidCredentials'=>true];
+            $result = jircJoin($joined,$body,$now,false,$account);
             $person = &$joined['members'][$result['id']];
             $person['client'] = jircClient();
             if (!isset($before[$result['id']]) || !jircPresent($before[$result['id']],$now)) {
@@ -402,6 +397,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $valid = ($record['expires'] ?? 0) > (int)floor(microtime(true)*1000);
             $title = $record['title'] ?? $title;
             if ($chan !== null && $chan !== ltrim($title, '#')) $valid = false;
+            if ($valid && $adminRoom === null && isset($record['title']) && jircSignedIn()) {
+                $adminRoom = digest($invite);
+            }
         }
         if (!$valid) http_response_code(404);
         require __DIR__ . '/stanza-web.php';
@@ -465,6 +463,7 @@ try {
         }
         $db->commit();
     } finally {flock($lock,LOCK_UN);fclose($lock);}
+    if (($result['invalidCredentials'] ?? false) === true) respond(401,['error'=>'Credenziali non valide']);
     respond(200,$result);
 } catch (Throwable $e) {
     $code=$e instanceof RuntimeException?(int)$e->getCode():0;

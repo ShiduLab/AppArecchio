@@ -104,43 +104,69 @@ function jircLabel(mixed $value): string {
 }
 
 function jircNew(array &$rooms, array $body, int $now): array {
+    $chan = trim(ltrim(jircLabel($body['title'] ?? null),'#'));
+    if ($chan === '' || str_contains($chan,'#')) fail(400);
+    $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
+        && preg_match('~^'.preg_quote($chan,'~').'$~iuD',trim(ltrim($room['title'],'#'))));
+    if ($matches) {
+        $room = reset($matches);
+        $existing = ['state'=>'invite','chan'=>ltrim($room['title'],'#')];
+        if (count($matches) === 1 && !empty($room['public']) && validToken($room['invite'] ?? null)) {
+            return ['state'=>'public','invite'=>$room['invite'],'chan'=>$existing['chan']];
+        }
+        return $existing;
+    }
     if (count($rooms) >= 80) fail(429);
     $invite = token();
     $owner = jircBrowser(true);
     $rooms[digest($invite)] = [
-        'title'=>jircLabel($body['title'] ?? null), 'invite'=>$invite, 'creator'=>$owner,
+        'title'=>'#'.$chan, 'invite'=>$invite, 'creator'=>$owner,
         'operator'=>null, 'bannedIp'=>[], 'bannedBrowser'=>[],
         'expires'=>$now+30*DAY_MS,'members'=>[],'events'=>[],'live'=>[],'requests'=>[],'grants'=>[],'next'=>0
     ];
-    return ['invite'=>$invite, 'chan'=>ltrim($rooms[digest($invite)]['title'], '#')];
+    return ['state'=>'created','invite'=>$invite,'chan'=>$chan];
 }
 
-function jircJoin(array &$room, array $body, int $now, bool $admin = false): array {
+function jircJoin(array &$room, array $body, int $now, bool $admin = false, ?array $account = null): array {
     $browser = jircBrowser(true);
     $address = jircIp();
     $ip = digest($address);
     if (!$admin && (isset($room['bannedBrowser'][$browser]) ||
         isset($room['bannedIp'][$ip]))) fail(451);
     $role = $admin ? 'admin' : 'member';
-    $name = $admin ? 'jircOp' : jircLabel($body['name'] ?? null);
+    $name = $admin ? 'jircOp' : ($account['nick'] ?? jircLabel($body['name'] ?? null));
     if (!$admin && strcasecmp($name,'jircOp') === 0) fail(400);
+    $accountId = $account === null ? null : (int)$account['id'];
+    if ($accountId !== null && isset($room['bannedAccounts'][$accountId])) fail(451);
     foreach ($room['members'] as $id => $person) {
-        if (($person['browser'] ?? null) === $browser && ($admin ? ($person['role'] ?? '') === 'admin' : ($room['operator'] ?? null) === $id)) {
+        $sameBrowser = ($person['browser'] ?? null) === $browser;
+        $sameAccount = $admin ? ($person['role'] ?? '') === 'admin'
+            : ($accountId !== null && ($person['account'] ?? null) === $accountId);
+        $sameNick = strcasecmp($person['name'],$name) === 0;
+        if ($sameAccount && ($person['role'] ?? '') === 'operator') $role = 'operator';
+        if ($sameBrowser && ($sameAccount || (!$admin && $sameNick && !isset($person['account'])))) {
+            if ($accountId !== null) {
+                $room['members'][$id]['account'] = $accountId;
+                $room['members'][$id]['name'] = $name;
+                if (isset($room['muted']['browser:'.$browser])) $room['muted']['account:'.$accountId] = true;
+            }
             $key = token();
             $room['members'][$id]['secret'] = digest($key);
             $room['members'][$id]['lastSeen'] = $now;
             return ['id'=>$id,'key'=>$key];
         }
-        if (jircPresent($person,$now) && strcasecmp($person['name'],$name) === 0) fail(409);
+        if (!$sameAccount && $sameNick && jircPresent($person,$now)) fail(409);
     }
     if (!$admin && ($room['creator'] ?? null) === $browser && ($room['operator'] ?? null) === null) $role = 'operator';
     $result = member($room,$name,$now);
     $room['members'][$result['id']] += ['role'=>$role,'browser'=>$browser,'ip'=>$ip,'address'=>$address];
-    if ($role === 'operator') $room['operator'] = $result['id'];
+    if ($accountId !== null) $room['members'][$result['id']]['account'] = $accountId;
+    if ($role === 'operator' && ($room['operator'] ?? null) === null) $room['operator'] = $result['id'];
     return $result;
 }
 
 function jircMuteKey(array $person, string $id): string {
+    if (isset($person['account'])) return 'account:' . $person['account'];
     return !empty($person['browser']) ? 'browser:' . $person['browser'] : 'member:' . $id;
 }
 
@@ -168,7 +194,12 @@ function jircModerate(array &$room, string $self, array $body): array {
     if ($kind === 'op' || $kind === 'pull-op') {
         if ($kind === 'pull-op' && $role !== 'admin') fail(403);
         if ($targetRole !== 'member') fail(400);
-        $room['members'][$id]['role'] = 'operator';
+        foreach ($room['members'] as $memberId => &$candidate) {
+            if ($memberId === $id || (isset($person['account']) && ($candidate['account'] ?? null) === $person['account'])) {
+                $candidate['role'] = 'operator';
+            }
+        }
+        unset($candidate);
         return ['ok'=>true,'changed'=>true];
     }
     if ($kind === 'mute' || $kind === 'unmute') {
@@ -182,23 +213,35 @@ function jircModerate(array &$room, string $self, array $body): array {
         if (!isset($person['ip'],$person['browser'])) fail(409);
         $room['bannedIp'][$person['ip']] = true;
         $room['bannedBrowser'][$person['browser']] = true;
+        if (isset($person['account'])) $room['bannedAccounts'][$person['account']] = true;
         if (($room['operator'] ?? null) === $id) unset($room['creator']);
     }
     foreach ($room['members'] as $memberId => $candidate) {
         $blocked = $kind === 'ban'
             && ($candidate['role'] ?? '') !== 'admin'
             && (($candidate['ip'] ?? null) === $person['ip'] || ($candidate['browser'] ?? null) === $person['browser']);
-        if ($memberId === $id || $blocked) {
+        $sameAccount = isset($person['account']) && ($candidate['account'] ?? null) === $person['account'];
+        if ($memberId === $id || $blocked || $sameAccount) {
             jircRemoveMember($room,$memberId);
         }
     }
     return ['ok'=>true,'changed'=>true];
 }
 
+function jircUniqueMembers(array $members): array {
+    $people = [];
+    foreach ($members as $id=>$person) {
+        $key = ($person['role'] ?? '') === 'admin' ? 'admin' :
+            (isset($person['account']) ? 'account:'.$person['account'] : 'session:'.$id);
+        $people[$key] = $person;
+    }
+    return array_values($people);
+}
+
 function jircList(array $rooms,int $now): array {
     $result = [];
     foreach ($rooms as $id => $room) {
-        $people = array_values(array_filter($room['members'],static fn($p)=>jircPresent($p,$now)));
+        $people = jircUniqueMembers(array_filter($room['members'],static fn($p)=>jircPresent($p,$now)));
         if (!$people && !isset($room['title'])) continue;
         $result[] = [
             'id'=>$id,'title'=>$room['title'] ?? 'Stanza AppArecchio',

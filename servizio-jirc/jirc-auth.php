@@ -33,6 +33,48 @@ function jircLogin(array $body): array {
     return ['ok'=>true];
 }
 
+function jircAccount(PDO $db,array $rooms,array $body,int $now): ?array {
+    $nick = jircLabel($body['name'] ?? null);
+    if ($nick[0] === '+' || strcasecmp($nick,'jircOp') === 0) fail(400);
+    $password = $body['password'] ?? null;
+    if (!is_string($password) || strlen($password) < 8 || strlen($password) > 72 || str_contains($password,"\0")) fail(422);
+    $register = ($body['register'] ?? false) === true;
+    $address = digest(jircIp());
+    $attempts = historyQuery($db,'SELECT attempts FROM jirc_account_attempts WHERE address=? AND expires>?',[$address,$now])->fetchColumn();
+    if ($attempts >= 10) fail(429);
+    $fields = $register ? 'id,nick' : 'id,nick,password_hash';
+    $account = historyQuery($db,"SELECT $fields FROM jirc_accounts WHERE nick=?",[$nick])->fetch(PDO::FETCH_ASSOC);
+    $match = '~^'.preg_quote($nick,'~').'$~iuD';
+    if (!$account) {
+        foreach ($db->query("SELECT $fields FROM jirc_accounts") as $candidate) {
+            if (preg_match($match,$candidate['nick'])) { $account = $candidate; break; }
+        }
+    }
+    if (!$register) {
+        if ($account && password_verify($password,$account['password_hash'])) {
+            historyQuery($db,'DELETE FROM jirc_account_attempts WHERE address=?',[$address]);
+            unset($account['password_hash']);
+            return $account;
+        }
+        historyQuery($db,'DELETE FROM jirc_account_attempts WHERE expires<=?',[$now]);
+        historyQuery($db,'INSERT INTO jirc_account_attempts VALUES (?,?,?)
+            ON CONFLICT(address) DO UPDATE SET attempts=attempts+1',[$address,1,$now+900000]);
+        return null;
+    }
+    if ($account) fail(409);
+
+    $browser = jircBrowser();
+    foreach ($rooms as $room) {
+        foreach ($room['members'] as $member) {
+            if (jircPresent($member,$now) && preg_match($match,ltrim($member['name'],'@+'))
+                && ($browser === '' || ($member['browser'] ?? '') !== $browser)) fail(409);
+        }
+    }
+    historyQuery($db,'INSERT INTO jirc_accounts (nick,password_hash) VALUES (?,?)',
+        [$nick,password_hash($password,PASSWORD_DEFAULT)]);
+    return ['id'=>(int)$db->lastInsertId(),'nick'=>$nick];
+}
+
 function jircLogout(): array {
     if (isset($_COOKIE['ShiduJirc']) && jircSession()) {
         $_SESSION = [];
