@@ -105,6 +105,104 @@ function jircPhone(string $nonce): void {
     <?php
 }
 
+function jircCommandAssistStyle(): void {
+    echo <<<'CSS'
+.command-assist{position:relative;flex:1;min-width:0}
+.command-assist>input,.command-assist>textarea{box-sizing:border-box;width:100%;min-width:0}
+.command-suggestions{position:absolute;inset:auto 0 calc(100% + .35rem);z-index:10;max-height:min(14rem,40vh);overflow:auto;background:#132426;border:1px solid #527c7e;border-radius:.4rem;padding:.2rem;box-shadow:0 .4rem 1rem #0008}
+.command-suggestions[hidden]{display:none}
+.command-suggestions button{display:block;width:100%;text-align:start;background:transparent;color:inherit;border:0;padding:.35rem .5rem;font:inherit;overflow-wrap:anywhere}
+.command-suggestions button:hover,.command-suggestions [aria-selected=true]{background:#244046;color:#a6f1ef}
+CSS;
+}
+
+function jircCommandAssistScript(): void {
+    echo <<<'JS'
+  let suggestionSerial = 0;
+  function commandAssist(field, getCommands) {
+    const form = field.form;
+    const wrapper = document.createElement('div'), list = document.createElement('div');
+    wrapper.className = 'command-assist';
+    list.className = 'command-suggestions'; list.id = 'commandSuggestions' + ++suggestionSerial;
+    list.setAttribute('role','listbox'); list.setAttribute('aria-label','Suggerimenti dei comandi');
+    field.before(wrapper); wrapper.append(field,list);
+    field.setAttribute('role','combobox');
+    field.setAttribute('aria-autocomplete','list');
+    field.setAttribute('aria-controls',list.id);
+    let matches = [], selected = -1, historyIndex = 0, draft = '';
+    const history = [];
+    function close() {
+      list.hidden = true;
+      field.setAttribute('aria-expanded','false');
+      field.removeAttribute('aria-activedescendant');
+      selected = -1;
+    }
+    function fill(value) {
+      field.value = value;
+      field.focus();
+      field.setSelectionRange(value.length,value.length);
+      close();
+    }
+    function show() {
+      const prefix = field.value.trimStart();
+      if (!/^\/[a-z]*$/i.test(prefix)) { close(); return; }
+      matches = getCommands().filter(command => command.toLowerCase().startsWith(prefix.toLowerCase()));
+      if (!matches.length) { close(); return; }
+      selected = -1;
+      field.removeAttribute('aria-activedescendant');
+      list.replaceChildren(...matches.map((command,i) => {
+        const option = document.createElement('button');
+        option.id = list.id + 'Option' + i;
+        option.type = 'button'; option.tabIndex = -1;
+        option.setAttribute('role','option'); option.setAttribute('aria-selected','false');
+        option.textContent = command.trimEnd();
+        option.addEventListener('pointerdown',event => event.preventDefault());
+        option.addEventListener('click',() => fill(command));
+        return option;
+      }));
+      list.hidden = false;
+      field.setAttribute('aria-expanded','true');
+    }
+    close();
+    field.addEventListener('input',show);
+    field.addEventListener('focus',show);
+    field.addEventListener('blur',close);
+    field.addEventListener('keydown',event => {
+      if (event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+      const key = event.key;
+      if (!list.hidden && (key === 'Escape' || key === 'Tab' || (key === 'Enter' && selected >= 0))) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (key === 'Escape') close();
+        else fill(matches[Math.max(0,selected)]);
+        return;
+      }
+      if (!list.hidden && (key === 'ArrowDown' || (key === 'ArrowUp' && selected >= 0))) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        selected = (selected + (key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
+        [...list.children].forEach((option,i) => option.setAttribute('aria-selected',String(i === selected)));
+        const option = list.children[selected];
+        field.setAttribute('aria-activedescendant',option.id);
+        option.scrollIntoView({block:'nearest'});
+        return;
+      }
+      if (!history.length || (key !== 'ArrowUp' && !(key === 'ArrowDown' && historyIndex < history.length))) return;
+      if (field.tagName === 'TEXTAREA' && field.value.includes('\n')) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (historyIndex === history.length) draft = field.value;
+      historyIndex = Math.max(0,Math.min(history.length,historyIndex + (key === 'ArrowUp' ? -1 : 1)));
+      fill(historyIndex === history.length ? draft : history[historyIndex]);
+    },true);
+    form.addEventListener('submit',() => {
+      const command = field.value.trim();
+      if (command.startsWith('/')) history.push(command);
+      historyIndex = history.length;
+      draft = '';
+      close();
+    },true);
+  }
+JS;
+}
+
 function jircLoginPage(): never {
     $nonce = base64_encode(random_bytes(18));
     header('Cache-Control: no-store');

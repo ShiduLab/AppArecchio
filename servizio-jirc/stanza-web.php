@@ -55,6 +55,7 @@ nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#
 button{appearance:none}::placeholder{color:#93b5b0}
 #status a{color:var(--accent)}
 @media(max-width:100rem){#messageForm{padding-inline-end:max(4.5rem,calc(env(safe-area-inset-right) + 3.5rem))}}
+<?php jircCommandAssistStyle(); ?>
 </style>
 <?php jircPhone($nonce); ?>
 </head>
@@ -112,6 +113,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <p id="supportStatus" role="status"></p><button>Invia</button> <button id="supportClose" type="button">Chiudi</button></form></dialog>
 <script nonce="<?=$nonce?>">
 (() => {
+<?php jircCommandAssistScript(); ?>
   const params = new URL(location.href).searchParams;
   let invite = params.get('invito') || params.get('stanza');
   const adminRoom = <?=json_encode($valid ? ($adminRoom ?? null) : null, JSON_HEX_TAG)?>;
@@ -705,6 +707,16 @@ button{appearance:none}::placeholder{color:#93b5b0}
   });
   window.addEventListener('pageshow', refresh);
   window.addEventListener('online', refresh);
+  commandAssist(message,() => {
+    const commands = ['/query ','/msg ','/names','/part','/invite','/topic ','/call @jircOp','/help'];
+    if (embedded) commands.push('/join ');
+    if (names.get(self)?.startsWith('@')) commands.push('/kick ','/ban ','/kb ','/op ','/mute ','/unmute ');
+    if (adminRoom) {
+      commands.push('/whois ','/permban ');
+      if (active !== 'all' && active !== 'previous') commands.push('/ticket ');
+    }
+    return commands;
+  });
   message.addEventListener('input', () => {
     drafts.set(active, {text:message.value});
   });

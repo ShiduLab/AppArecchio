@@ -33,6 +33,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 #terminal td:last-child,#terminal th:last-child{text-align:end}
 .supportPanel{background:#172326;border:1px solid #35565a;padding:1rem}
 .supportPanel p{white-space:pre-wrap;overflow-wrap:anywhere}
+<?php jircCommandAssistStyle(); ?>
 </style><?php jircPhone($nonce); ?></head>
 <body><main>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
@@ -47,14 +48,15 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 <div id="channels"></div>
 </main><script nonce="<?=$nonce?>">
 (() => {
+<?php jircCommandAssistScript(); ?>
   const get = id => document.getElementById(id);
   const endpoint = new URL('index.php',location.href);
   const sessionKey = 'jircnet-workspace-v1';
   const rooms = new Map();
   const supportTabs = new Map();
   let canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
-  const terminal = get('terminal'), pending = new Map(), commandHistory = [];
-  let historyIndex = 0, expectedInvite = '';
+  const terminal = get('terminal'), pending = new Map();
+  let expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
   const defaultTitle = document.title;
   function appendOutput(row) {
@@ -412,6 +414,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
           catch { feedback.textContent = 'Chiusura non riuscita.'; submit.disabled = false; }
         });
         panel.append(heading,time,reason,button,command,feedback);
+        commandAssist(field,() => [field.placeholder]);
         get('channels').append(panel); get('tabs').append(tab); supportTabs.set(id,item);
         if (!data.claimed) {
           received = true;
@@ -506,17 +509,20 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       } else write('Comando Server sconosciuto. Usa /help.');
     } catch (error) { write(error.message === '451' ? 'Accesso bloccato.' : 'Comando non riuscito.'); }
   }
-  get('line').addEventListener('keydown',event => {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    event.preventDefault();
-    historyIndex = Math.max(0,Math.min(commandHistory.length,historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
-    event.target.value = commandHistory[historyIndex] || '';
+  commandAssist(get('line'),() => {
+    const commands = ['/join ','/chans','/list','/names','/help'];
+    const connected = [...rooms.values()];
+    if (connected.some(room => room.role)) commands.push('/topic ');
+    if (connected.some(room => ['admin','operator'].includes(room.role)))
+      commands.push('/kick ','/ban ','/kb ','/op ','/mute ','/unmute ');
+    if (connected.some(room => room.role === 'admin')) commands.push('/whois ','/permban ');
+    if (canReadSupport) commands.push('/ticket ');
+    return commands;
   });
   get('command').addEventListener('submit',event => {
     event.preventDefault();
     const line = get('line').value.trim();
     if (!line.startsWith('/')) { write('Digita un comando che inizia con /.'); return; }
-    commandHistory.push(line); historyIndex = commandHistory.length;
     event.target.reset();
     execute(line);
   });
