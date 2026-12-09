@@ -2,6 +2,8 @@
 
 ## Versioni e manuale
 
+**Apparecchio J.1RC.om.asc** · Trascrizione offline inclusa per arabo, spagnolo e cinese mandarino · [APK firmato](https://www.shidulab.org/SofficiWare-ShiduLab/Apparecchio-J.1RC.om.asc.apk) · [Sorgenti e compilazione](release/J.1RC.om.asc)
+
 **J.1RC.om · Versione ufficiale** · [APK firmato](downloads/AppArecchio-J.1RC.om.apk) · [Sorgenti e compilazione](release/J.1RC.om) · [Pagina ShiduLab](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html)
 
 BustaBanda aggiunge Bassi, Medi e Alti sotto il titolo e agisce prima dell’equalizzatore a dieci bande. Reset azzera i tre fader. L’app usa il favicon del Botolo come icona Android.
