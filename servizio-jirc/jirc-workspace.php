@@ -137,7 +137,10 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     bannerTimer = setInterval(rotate,450);
   }
   function render() {
-    get('server').hidden = selected !== 'server';
+    const server = get('server');
+    server.hidden = selected !== 'server';
+    server.classList.toggle('operator-console',
+      canReadSupport || [...rooms.values()].some(room => room.role === 'admin'));
     get('serverTab').setAttribute('aria-selected',String(selected === 'server'));
     const serverNick = canReadSupport ? '@jircOp' : nick;
     get('identity').textContent = serverNick ? 'Nick ' + serverNick + ' · Server jirc.shidulab.org'
@@ -360,6 +363,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     } catch (error) {
       if (error.message === '403' && canReadSupport) {
         canReadSupport = false;
+        render();
         noticeCursor = null;
         setOlder(null);
         terminal.replaceChildren();
