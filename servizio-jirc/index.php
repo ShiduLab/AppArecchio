@@ -273,7 +273,8 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         elseif ($target !== $self && isset($room['members'][$target])) $audience = [$target];
         else fail(400);
         if (!$audience && ($kind !== 'text' || $target !== 'all')) fail(409);
-        if ($stream === 'events' && count($room['events']) >= 80) fail(429);
+        if ($stream === 'events' && $kind !== 'text'
+            && count(array_filter($room['events'],static fn($event)=>$event['kind'] !== 'text')) >= 80) fail(429);
         if ($stream === 'live' && count($room['live']) >= 180) fail(429);
 
         if ($control) {
