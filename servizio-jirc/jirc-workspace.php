@@ -20,6 +20,7 @@ button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent)}
 #server{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:20rem;height:calc(100dvh - 5rem);background:#0b1113;border:1px solid #35565a;border-radius:.4rem;font:1rem/1.5 ui-monospace,Consolas,monospace}
 #consoleHead{padding:.45rem .8rem;border-bottom:1px solid #35565a}#consoleHead p{margin:0}
+#consoleIntro{margin-top:.2rem;overflow-wrap:anywhere} #consoleLinks{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap} #consoleLinks button{padding:0 .4rem}
 #operatorLogout{float:inline-end;margin-inline-start:.5rem;padding:.15rem .4rem}
 #otherSessions button{padding:.1rem .35rem;margin-inline-end:.25rem}
 #terminal{overflow:auto;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -61,7 +62,12 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 <body><main>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
 <section id="server"<?= jircSignedIn() ? ' class="operator-console"' : '' ?> role="tabpanel" aria-labelledby="serverTab">
-<header id="consoleHead"><button id="operatorLogout" type="button" hidden>Logout</button><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p><p id="otherSessions" hidden></p></header>
+<header id="consoleHead"><button id="operatorLogout" type="button" hidden>Logout</button><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p><p id="otherSessions" hidden></p>
+<div id="consoleIntro">
+<p>Server jirc.shidulab.org</p>
+<p>Usa /join #chan per entrare o creare un canale. /help mostra i comandi.</p>
+<div id="consoleLinks"><a href="?action=jirc-login">J IRC Operator</a><button id="olderNotices" type="button" hidden>Carica eventi precedenti</button></div>
+</div></header>
 <div id="terminal" role="log" aria-label="Terminale Server" tabindex="0"></div>
 <form id="command"><span aria-hidden="true">&gt;</span><input id="line" aria-label="Comando Server" placeholder="/help" maxlength="1024" autocomplete="off" spellcheck="false" required><button>Invia</button></form>
 <dialog id="inviteDialog" aria-labelledby="inviteTitle"><h2 id="inviteTitle">Stanza a invito</h2>
@@ -332,10 +338,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     topic:'ha impostato il topic:',join:'è entrato',leave:'ha lasciato la stanza:',
     'ping-timeout':"ha lasciato la stanza: 'Server Ping timeout'",'pull-op':'ha oppato'
   };
-  const olderNotices = document.createElement('button');
-  olderNotices.type = 'button';
-  olderNotices.textContent = 'Carica eventi precedenti';
-  olderNotices.hidden = true;
+  const olderNotices = get('olderNotices');
   let olderCursor = null;
   function noticeRow({action,actor,target,room,time,reason}) {
     const row = document.createElement('div');
@@ -363,7 +366,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     olderNotices.disabled = true;
     try {
       const page = await post('jirc-service-feed',{before:olderCursor});
-      olderNotices.after(...page.notices.map(noticeRow));
+      terminal.prepend(...page.notices.map(noticeRow));
+      terminal.scrollTop = 0;
       setOlder(page.older);
     } catch {
       write('Impossibile caricare gli eventi precedenti. Riprova.');
@@ -383,7 +387,6 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
           refreshOperatorRooms();
         }
         if (noticeCursor === null) {
-          terminal.append(olderNotices);
           setOlder(page.older);
         }
         for (const notice of page.notices) appendOutput(noticeRow(notice));
@@ -628,11 +631,6 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       write('Per aprire #' + name + ', usa /join #' + name + ' o il suo link di invito.');
     }
   }
-  write('Server jirc.shidulab.org');
-  write('Usa /join #chan per entrare o creare un canale. /help mostra i comandi.');
-  const login = document.createElement('a');
-  login.href = '?action=jirc-login'; login.textContent = 'J IRC Operator';
-  terminal.append(login);
   try { nick ||= sessionStorage.getItem('jircnet-nick') || ''; } catch {}
   render();
   refreshNotices();
