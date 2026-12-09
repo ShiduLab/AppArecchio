@@ -100,11 +100,21 @@ function historyStoredRooms(?PDO $db = null): array {
     return json_decode(substr($raw,strlen(GUARD)),true,512,JSON_THROW_ON_ERROR);
 }
 
+function historyOperatorSender(array $event, array $members): ?string {
+    $saved = $event['senderName'] ?? '';
+    if ($saved === '@jircOp-in' || $saved === '@jircOp-out') return $saved;
+    $sender = $members[$event['from']] ?? [];
+    if (($sender['role'] ?? '') !== 'admin') return null;
+    $name = jircDisplayName($sender);
+    return $name === '@jircOp' ? null : $name;
+}
+
 function historyMessage(PDO $db,string $room,array $event,array $members): void {
     if ($event['kind'] !== 'text') return;
     $to = $event['to'] ?? null;
     historyQuery($db,'INSERT OR IGNORE INTO archive_messages (room,id,stamp,sender,recipient,private,message,format) VALUES (?,?,?,?,?,?,?,?)',[
-        $room,$event['id'],$event['time'],$members[$event['from']]['name'] ?? 'Nickname non disponibile',
+        $room,$event['id'],$event['time'],
+        historyOperatorSender($event,$members) ?? $members[$event['from']]['name'] ?? 'Nickname non disponibile',
         $to === 'all' ? 'Chat comune' : ($members[$to]['name'] ?? 'Destinatario non disponibile'),
         $to === 'all' ? 0 : 1,$event['value'],$event['format'] ?? null
     ]);

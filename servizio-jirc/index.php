@@ -196,6 +196,16 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
             FROM archive_messages WHERE room=? AND private=0 AND id<? ORDER BY id DESC LIMIT 101',
             [$roomId,$before])->fetchAll(PDO::FETCH_ASSOC);
         $more = count($rows) > 100;
+        $legacy = array_column(array_filter($rows,static fn($row)=>in_array($row['senderName'],['jircOp','@jircOp'],true)),null,'id');
+        if ($legacy) {
+            $known = [];
+            foreach ($room['events'] as $event) {
+                if ($event['kind'] !== 'text' || !isset($legacy[$event['id']])) continue;
+                $known[$event['id']] = historyOperatorSender($event,$room['members']);
+            }
+            foreach ($rows as &$row) $row['senderName'] = $known[$row['id']] ?? $row['senderName'];
+            unset($row);
+        }
         return ['messages'=>array_reverse(array_slice($rows,0,100)),'more'=>$more];
     }
     if ($action === 'jirc-support-status') {
@@ -357,6 +367,10 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         }
         $page = array_slice($events,0,4);
         foreach ($page as &$event) {
+            if ($includeSentText && $event['kind'] === 'text') {
+                $operator = historyOperatorSender($event,$room['members']);
+                if ($operator !== null) $event['senderName'] = $operator;
+            }
             if ($includeSentText && $event['kind'] === 'text' && !isset($event['senderName'])) {
                 $sender = $room['members'][$event['from']] ?? null;
                 $name = $sender === null
