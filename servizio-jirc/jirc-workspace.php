@@ -33,6 +33,19 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 #terminal td:last-child,#terminal th:last-child{text-align:end}
 .supportPanel{background:#172326;border:1px solid #35565a;padding:1rem}
 .supportPanel p{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){
+  body>main{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;padding:.25rem .35rem}
+  #tabs{gap:.22rem;margin:0;padding:.15rem .1rem .35rem;overscroll-behavior-inline:contain;scrollbar-width:thin}
+  #tabs button{font-size:.875rem;min-height:2.25rem;padding:.24rem .45rem}
+  #serverTab{position:sticky;inset-inline-start:0;z-index:1;flex:none}
+  #server{height:100%;min-height:0;box-sizing:border-box;font-size:.875rem}
+  #consoleHead,#terminal{padding:.35rem .5rem}
+  #command{flex-wrap:nowrap;gap:.3rem;padding-block:.3rem;padding-inline-start:.5rem}
+  #command input{min-width:0;font-size:1rem}
+  #channels,#channels>section{height:100%;min-height:0;min-width:0;box-sizing:border-box}
+  #channels iframe{height:100%}
+  .supportPanel{overflow:auto}
+}
 <?php jircCommandAssistStyle(); ?>
 </style><?php jircPhone($nonce); ?></head>
 <body><main>

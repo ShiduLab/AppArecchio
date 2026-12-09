@@ -51,14 +51,34 @@ button{cursor:pointer;background:var(--accent);color:#102124;font-weight:700}but
 aside{min-height:0;overflow:auto;border-inline-start:1px solid var(--line)}
 nav{padding:.6rem}nav h2{margin:.75rem .5rem .35rem}nav button{display:block;width:100%;text-align:start;background:transparent;color:inherit;border-color:transparent;font-weight:600;overflow-wrap:anywhere}
 nav button:hover,nav button[aria-current=true]{background:#244046;border-color:#4c7378;color:var(--accent)}
-@media(max-width:600px){
-  main{width:calc(100% - 1rem)}#room{grid-template-columns:minmax(0,1fr) minmax(6.5rem,28%);height:calc(100dvh - 6.25rem)}
-  .bar,#feedPane,#messageForm{padding:.5rem}nav{padding:.25rem}nav h2{font-size:.82rem;margin-inline:.3rem}nav button{font-size:.84rem;padding:.35rem}
-  #feed li{grid-template-columns:2.8rem minmax(0,1fr);gap:.1rem .3rem}#feed span{grid-column:2}#messageForm button{padding-inline:.45rem}
-}
+#toggleMembers{display:none}
 button{appearance:none}::placeholder{color:#93b5b0}
 #status a{color:var(--accent)}
 @media(max-width:100rem){#messageForm{padding-inline-end:max(4.5rem,calc(env(safe-area-inset-right) + 3.5rem))}}
+@media(max-width:600px){
+  main{width:auto;margin:0;padding:.15rem;display:flex;flex-direction:column;height:100dvh;min-height:0}
+  .room-header{gap:.25rem;flex-wrap:nowrap;min-width:0}
+  .room-header h1{font-size:1.04rem;overflow-wrap:anywhere;min-width:0}
+  .room-actions{display:flex;gap:.22rem;flex:none}
+  .room-actions button{min-height:2.25rem;padding:.2rem .38rem;font-size:.8rem}
+  #leaveRoom{font-size:0}
+  #leaveRoom::after{content:"Esci";font-size:.8rem}
+  #status{min-height:0;margin:.12rem .25rem .28rem;font-size:.78rem}
+  #status[data-connected]{display:none}
+  #room{position:relative;grid-template-columns:minmax(0,1fr);flex:1;height:auto;min-height:0}
+  .bar,#feedPane{padding:.3rem .45rem}
+  .bar h2{font-size:.9rem}
+  #currentTopic{margin:.12rem 0;font-size:.86rem}
+  #queryTabs{margin-top:.25rem}
+  #feed li{grid-template-columns:2.55rem fit-content(26%) minmax(0,1fr);gap:.25rem;padding:.22rem 0}
+  #feed strong{min-width:0}
+  #messageForm{gap:.3rem;padding-block:.3rem;padding-inline-start:.45rem}
+  #messageForm textarea{min-height:2.35rem;resize:none;padding:.35rem}
+  #messageForm button{padding:.3rem .45rem}
+  main:has(#room:not([hidden])) #toggleMembers{display:inline-block}
+  #room aside{display:none;position:absolute;inset:.3rem .3rem auto auto;z-index:2;max-height:calc(100% - 3.5rem);width:min(17rem,calc(100% - .6rem));background:var(--panel);border:1px solid var(--line);border-radius:.45rem;padding:0;box-shadow:0 .4rem 1rem #0008}
+  #room[data-members-open] aside,#room aside:has(dialog[open]){display:block}
+}
 <?php jircCommandAssistStyle(); ?>
 </style>
 <?php jircPhone($nonce); ?>
@@ -66,7 +86,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <body>
 <main>
 <header class="room-header"><h1><?= htmlspecialchars($channelTitle,ENT_QUOTES,"UTF-8") ?></h1>
-<?php if ($valid): ?><div><button id="shareRoom" type="button">Invita</button> <button id="leaveRoom" type="button" hidden>Esci dalla stanza</button></div><?php endif; ?>
+<?php if ($valid): ?><div class="room-actions"><button id="toggleMembers" type="button" aria-controls="roomMembers" aria-expanded="false">Utenti</button> <button id="shareRoom" type="button">Invita</button> <button id="leaveRoom" type="button" hidden>Esci dalla stanza</button></div><?php endif; ?>
 </header>
 <?php if (!$valid): ?>
 <p>Questo invito è scaduto o non è valido. Chiedi un nuovo invito a chi ha aperto la stanza.</p>
@@ -95,7 +115,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <button>Invia</button>
 </form>
 </div>
-<aside>
+<aside id="roomMembers">
 <nav aria-label="Conversazioni della stanza">
 <button id="common" type="button" aria-current="true">Chat comune</button>
 <button id="previous" type="button" hidden>Messaggi precedenti</button>
@@ -161,6 +181,25 @@ button{appearance:none}::placeholder{color:#93b5b0}
     try { sessionStorage.setItem(slot(chan), invite); } catch {}
   }
   const get = id => document.getElementById(id);
+  const membersToggle = get('toggleMembers');
+  function showMobileMembers(open) {
+    get('room').toggleAttribute('data-members-open', open);
+    membersToggle.setAttribute('aria-expanded', String(open));
+  }
+  membersToggle.addEventListener('click', () =>
+    showMobileMembers(membersToggle.getAttribute('aria-expanded') !== 'true'));
+  get('feedPane').addEventListener('pointerdown', () => showMobileMembers(false));
+  get('message').addEventListener('focus', () => showMobileMembers(false));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && membersToggle.getAttribute('aria-expanded') === 'true'
+        && !get('moderation').open) {
+      showMobileMembers(false);
+      membersToggle.focus();
+    }
+  });
+  const statusLine = get('status');
+  new MutationObserver(() => statusLine.toggleAttribute('data-connected',
+    statusLine.textContent === 'Connesso alla stanza.')).observe(statusLine, {childList:true,subtree:true,characterData:true});
   get('shareRoom').addEventListener('click', async () => {
     if (!invite) return;
     const url = new URL('index.php', location.href);
