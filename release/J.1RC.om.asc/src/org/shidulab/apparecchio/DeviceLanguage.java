@@ -56,9 +56,6 @@ final class DeviceLanguage implements AutoCloseable {
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             throw new IOException("Serve il riconoscimento vocale sul dispositivo con Android 13 o successivo.");
         }
-        if (code.equals("auto") && Build.VERSION.SDK_INT < 34) {
-            throw new IOException("Per il rilevamento automatico serve Android 14. Scegli una lingua.");
-        }
     }
 
     Transcript transcribe(short[] samples, String code) throws Exception {
@@ -78,11 +75,11 @@ final class DeviceLanguage implements AutoCloseable {
             byte[] audio = pcm.toByteArray();
             try {
                 report("Trascrizione offline ASC in corso");
-                String text = AscSpeech.transcribe(context, audio, code);
+                Transcript transcript = AscSpeech.transcribe(context, audio, code);
                 if (closed || Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                return new Transcript(text, code.equals("cmn") ? "zh" : code);
+                return transcript;
             } catch (IOException offlineError) {
-                if (!canUseAndroidFallback()) throw offlineError;
+                if (!canUseAndroidFallback(code)) throw offlineError;
                 report("Riconoscimento Android. L’audio può essere inviato per la trascrizione.");
                 return recognize(code, output -> output.write(audio), interim, 17, true, true);
             }
@@ -90,8 +87,9 @@ final class DeviceLanguage implements AutoCloseable {
         return recognize(code, source, interim, 17, true);
     }
 
-    private boolean canUseAndroidFallback() {
+    private boolean canUseAndroidFallback(String code) {
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isRecognitionAvailable(context)) return false;
+        if (code.equals("auto") && Build.VERSION.SDK_INT < 34) return false;
         var connectivity = context.getSystemService(ConnectivityManager.class);
         if (connectivity == null) return false;
         var network = connectivity.getActiveNetwork();

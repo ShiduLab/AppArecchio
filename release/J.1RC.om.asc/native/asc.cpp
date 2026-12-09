@@ -60,7 +60,10 @@ Java_org_shidulab_apparecchio_AscSpeech_decode(
     const int status = whisper_full(model, params, samples.data(), samples.size());
     env->ReleaseStringUTFChars(language, code);
     if (status != 0) return nullptr;
-    std::string text;
+    const int detected = whisper_full_lang_id(model);
+    const char * recognized_language = detected >= 0 ? whisper_lang_str(detected) : nullptr;
+    std::string text = recognized_language ? recognized_language : "";
+    text += '\n';
     for (int i = 0; i < whisper_full_n_segments(model); ++i) {
         text += whisper_full_get_segment_text(model, i);
     }
