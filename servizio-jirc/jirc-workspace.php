@@ -46,11 +46,19 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   #channels iframe{height:100%}
   .supportPanel{overflow:auto}
 }
+#server.operator-console{--accent:#8dff9e;background:#08110a;color:#a6e9ad;border-color:#376644}
+#server.operator-console #consoleHead,#server.operator-console #command{border-color:#376644}
+#server.operator-console #consoleHead{color:#8dff9e}
+#server.operator-console #command input{background:#050d07;border-color:#4b8156;color:#aeffbb}
+#server.operator-console #command input::placeholder{color:#83ad8a}
+#server.operator-console button{background:#112418;border-color:#4b8156;color:#a6e9ad}
+#server.operator-console button:hover{background:#1b3d25;color:#b9ffc4}
+#server.operator-console :focus-visible{outline-color:var(--accent)}
 <?php jircCommandAssistStyle(); ?>
 </style><?php jircPhone($nonce); ?></head>
 <body><main>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
-<section id="server" role="tabpanel" aria-labelledby="serverTab">
+<section id="server"<?= jircSignedIn() ? ' class="operator-console"' : '' ?> role="tabpanel" aria-labelledby="serverTab">
 <header id="consoleHead"><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p></header>
 <div id="terminal" role="log" aria-label="Terminale Server" tabindex="0"></div>
 <form id="command"><span aria-hidden="true">&gt;</span><input id="line" aria-label="Comando Server" placeholder="/help" maxlength="1024" autocomplete="off" spellcheck="false" required><button>Invia</button></form>
