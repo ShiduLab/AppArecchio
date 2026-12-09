@@ -497,8 +497,9 @@ button{appearance:none}::placeholder{color:#93b5b0}
     time.textContent = clock.format(event.time);
     const author = document.createElement('strong');
     const sender = event.senderName || threadName(event.from);
-    const isJircOp = /^@?jircOp$/i.test(sender) || (event.from === self && Boolean(adminRoom));
-    author.textContent = isJircOp ? '@jircOp' : event.from === self ? 'Tu' : sender;
+    const operator = /^@jircOp(?:-in|-out)?$/i.test(sender) ? sender
+      : /^jircOp$/i.test(sender) ? '@jircOp' : '';
+    author.textContent = operator || (event.from === self ? 'Tu' : sender);
     const text = document.createElement('span');
     if (['bold','italic','underline','strike'].includes(event.format)) text.classList.add('text-' + event.format);
     if (event.format === 'quote') text.append('"');

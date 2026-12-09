@@ -35,7 +35,7 @@ function jircLogin(array $body): array {
 
 function jircAccount(PDO $db,array $rooms,array $body,int $now): ?array {
     $nick = jircLabel($body['name'] ?? null);
-    if ($nick[0] === '+' || strcasecmp($nick,'jircOp') === 0) fail(400);
+    if ($nick[0] === '+' || jircReservedOperatorNick($nick)) fail(400);
     $password = $body['password'] ?? null;
     if (!is_string($password) || strlen($password) < 8 || strlen($password) > 72 || str_contains($password,"\0")) fail(422);
     $register = ($body['register'] ?? false) === true;

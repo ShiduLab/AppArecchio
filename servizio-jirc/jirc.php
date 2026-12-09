@@ -34,7 +34,20 @@ function jircClient(): array {
 }
 
 function jircDisplayName(array $person): string {
+    if (($person['role'] ?? '') === 'admin') return '@' . jircOperatorNick($person['client'] ?? []);
     return (in_array($person['role'] ?? '', ['admin','operator'],true) ? '@' : '+') . ltrim($person['name'], '@+');
+}
+
+function jircOperatorNick(array $client): string {
+    $agent = $client['agent'] ?? '';
+    if (($client['mobile'] ?? '') === '?1' || preg_match('~Android|iPhone|iPad|iPod|Opera Mini|Opera Mobi~i',$agent)) {
+        return 'jircOp-out';
+    }
+    return $agent !== '' || ($client['mobile'] ?? '') === '?0' ? 'jircOp-in' : 'jircOp';
+}
+
+function jircReservedOperatorNick(string $nick): bool {
+    return preg_match('/^jircOp(?:-in|-out)?$/iD', $nick) === 1;
 }
 
 function jircNotice(array &$room, string $kind, string $actor, string $target, int $now, string $reason = ''): void {
@@ -166,7 +179,7 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false, ?arr
         isset($room['bannedIp'][$ip]))) fail(451);
     $role = $admin ? 'admin' : 'member';
     $name = $admin ? 'jircOp' : ($account['nick'] ?? jircLabel($body['name'] ?? null));
-    if (!$admin && strcasecmp($name,'jircOp') === 0) fail(400);
+    if (!$admin && jircReservedOperatorNick($name)) fail(400);
     $accountId = $account === null ? null : (int)$account['id'];
     if ($accountId !== null && isset($room['bannedAccounts'][$accountId])) fail(451);
     foreach ($room['members'] as $id => $person) {
@@ -262,7 +275,7 @@ function jircModerate(array &$room, string $self, array $body): array {
 function jircUniqueMembers(array $members): array {
     $people = [];
     foreach ($members as $id=>$person) {
-        $key = ($person['role'] ?? '') === 'admin' ? 'admin' :
+        $key = ($person['role'] ?? '') === 'admin' ? 'admin:'.jircOperatorNick($person['client'] ?? []) :
             (isset($person['account']) ? 'account:'.$person['account'] : 'session:'.$id);
         $people[$key] = $person;
     }
@@ -276,7 +289,8 @@ function jircList(array $rooms,int $now): array {
         if (!$people && !isset($room['title'])) continue;
         $result[] = [
             'id'=>$id,'title'=>$room['title'] ?? 'Stanza AppArecchio',
-            'people'=>array_map(static fn($p)=>['name'=>$p['name'],'role'=>$p['role'] ?? 'member'],$people)
+            'people'=>array_map(static fn($p)=>['name'=>($p['role'] ?? '') === 'admin'
+                ? jircOperatorNick($p['client'] ?? []) : $p['name'], 'role'=>$p['role'] ?? 'member'],$people)
         ];
     }
     return $result;

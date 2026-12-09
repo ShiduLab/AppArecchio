@@ -343,7 +343,9 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
         $members = [];
         foreach ($room['members'] as $id => $person) {
-            $members[] = ['id'=>$id,'name'=>$person['name'],'role'=>$person['role'] ?? 'member','muted'=>jircMuted($room,$id),'online'=>jircPresent($person,$now)];
+            $role = $person['role'] ?? 'member';
+            $name = $role === 'admin' ? jircOperatorNick($person['client'] ?? []) : $person['name'];
+            $members[] = ['id'=>$id,'name'=>$name,'role'=>$role,'muted'=>jircMuted($room,$id),'online'=>jircPresent($person,$now)];
         }
         $counts = ['sent'=>0,'delivered'=>0,'played'=>0];
         foreach ($room['events'] as $event) {

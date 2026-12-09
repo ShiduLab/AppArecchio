@@ -85,6 +85,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   const supportTabs = new Map();
   let operatorRooms = [], readingRooms = false, otherRoomsSignature = '';
   let canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
+  const operatorNick = <?=json_encode('@' . jircOperatorNick(jircClient()), JSON_HEX_TAG)?>;
   const terminal = get('terminal'), pending = new Map();
   let expectedInvite = '';
   let selected = 'server', serial = 0, nick = '', bannerTimer, offset = 0;
@@ -152,7 +153,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       canReadSupport || [...rooms.values()].some(room => room.role === 'admin'));
     get('operatorLogout').hidden = !canReadSupport;
     get('serverTab').setAttribute('aria-selected',String(selected === 'server'));
-    const serverNick = canReadSupport ? '@jircOp' : nick;
+    const serverNick = canReadSupport ? operatorNick : nick;
     get('identity').textContent = serverNick ? 'Nick ' + serverNick + ' · Server jirc.shidulab.org'
       : 'Server jirc.shidulab.org · Scegli un nickname entrando in un canale.';
     const list = [];
