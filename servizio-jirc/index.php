@@ -36,8 +36,9 @@ function authToken(): string {
     return preg_match('/^Bearer ([a-f0-9]{48})$/D', $value, $found) === 1 ? $found[1] : '';
 }
 
-function member(array &$room, mixed $raw, int $now): array {
+function member(array &$room, mixed $raw, int $now, bool $admin = false): array {
     $name = is_string($raw) ? trim($raw) : '';
+    if (!$admin && jircReservedOperatorNick(ltrim($name, '@+'))) fail(400);
     $online = array_filter($room['members'], static fn($person)=>jircPresent($person,$now));
     if ($name === '' || strlen($name) > 200 || count($online) >= 12 || count($room['members']) >= 120) fail(400);
     $key = token();

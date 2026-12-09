@@ -202,7 +202,7 @@ function jircJoin(array &$room, array $body, int $now, bool $admin = false, ?arr
         if (!$sameAccount && $sameNick && jircPresent($person,$now)) fail(409);
     }
     if (!$admin && ($room['creator'] ?? null) === $browser && ($room['operator'] ?? null) === null) $role = 'operator';
-    $result = member($room,$name,$now);
+    $result = member($room,$name,$now,$admin);
     $room['members'][$result['id']] += ['role'=>$role,'browser'=>$browser,'ip'=>$ip,'address'=>$address];
     if ($accountId !== null) $room['members'][$result['id']]['account'] = $accountId;
     if ($role === 'operator' && ($room['operator'] ?? null) === null) $room['operator'] = $result['id'];
