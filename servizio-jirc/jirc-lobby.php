@@ -9,7 +9,7 @@ header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' "
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?> · ShiduLab</title>
 <style nonce="<?=$nonce?>">
-body{color-scheme:dark;background:#101719;color:#edf7f2;font:1rem system-ui;margin:0}
+body{color-scheme:dark;background:#101719;color:#b8e3dc;font:1rem system-ui;margin:0}
 main{width:min(42rem,calc(100% - 2rem));margin:3rem auto}
 form,section{background:#192527;border:1px solid #536961;padding:1rem;border-radius:.6rem;margin:1rem 0}
 input,button{font:inherit;padding:.55rem;margin:.3rem 0;max-width:100%}a{color:#9aefc3}
@@ -17,6 +17,13 @@ li{margin:.45rem 0}label{display:block}
 #historyRows p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2rem 0 .8rem}
 #historyRows small{color:#b9cfc4}#historyRows li{margin:.7rem 0}
 #historyNav{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+
+button,input,textarea,select{font:inherit;color:#b8e3dc;background:#17282b;border:1px solid #527c7e;border-radius:.4rem}
+button{appearance:none;background:#8bd5cf;color:#102729;font-weight:650;cursor:pointer}
+button:hover:not(:disabled),button[aria-pressed="true"]{background:#a5e3d8;color:#102729}
+button:disabled{background:#294447;color:#a6c7c1;cursor:default}
+:focus-visible{outline:2px solid #88ded4;outline-offset:3px}
+::placeholder{color:#93b5b0}
 </style><?php jircPhone($nonce); ?></head><body><main>
 <h1><?= $operator ? 'J-IRC Operator' : 'Stanze J-IRC' ?></h1>
 <?php if ($operator): ?>
@@ -32,10 +39,12 @@ li{margin:.45rem 0}label{display:block}
 <h2 id="historyTitle" tabindex="-1">Storico stanze</h2>
 <nav id="historyNav" aria-label="Storico">
 <button id="historyBack" type="button" hidden>Tutte le stanze</button>
+<button id="historyDays" type="button" hidden>Giornate</button>
 <button id="historyMessages" type="button" hidden>Messaggi</button>
 <button id="historySessions" type="button" hidden>Presenze e IP</button>
 <button id="historyModeration" type="button" hidden>Moderazione</button>
 </nav>
+<label id="historyDayPicker" hidden>Data dei messaggi <input id="historyDay" type="date"></label>
 <p id="historyStatus" role="status"></p>
 <ol id="historyRows"></ol>
 <button id="historyPrevious" type="button" hidden>Pagina precedente</button>
@@ -102,9 +111,10 @@ get('operatorLogout').addEventListener('click',async () => {
 let signature;
 const historyTitle = get('historyTitle'), historyStatus = get('historyStatus');
 const historyRows = get('historyRows'), previous = get('historyPrevious'), nextPage = get('historyNext');
-const views = {messages:get('historyMessages'),sessions:get('historySessions'),moderation:get('historyModeration')};
-let archivePage = 0, archiveRoom = null, archiveView = 'messages', requestNumber = 0;
-const dateFormat = new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'medium'});
+const views = {days:get('historyDays'),messages:get('historyMessages'),sessions:get('historySessions'),moderation:get('historyModeration')};
+const historyDay = get('historyDay');
+let archivePage = 0, archiveRoom = null, archiveView = 'days', requestNumber = 0, dayCursors = [];
+const dateFormat = new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',dateStyle:'short',timeStyle:'medium'});
 const date = value => value ? dateFormat.format(new Date(Number(value))) : 'orario non disponibile';
 function duration(start,end) {
   if (!start || !end) return '';
@@ -113,8 +123,10 @@ function duration(start,end) {
 }
 function openArchive(id) {
   archiveRoom = id;
-  archiveView = 'messages';
+  archiveView = 'days';
   archivePage = 0;
+  historyDay.value = '';
+  dayCursors = [];
   loadArchive(true);
 }
 function article(label,body) {
@@ -152,6 +164,19 @@ function archiveRow(row) {
       duration(row.started,row.ended || row.last_seen);
     return article(label,row.addresses.map(a => a.ip + ' · ' + date(a.first_seen) + ' → ' + date(a.last_seen)).join('\n'));
   }
+  if (archiveView === 'days') {
+    const item = document.createElement('li'), button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = row.day.split('-').reverse().join('/');
+    button.addEventListener('click',() => {
+      historyDay.value = row.day;
+      archiveView = 'messages';
+      archivePage = 0;
+      loadArchive(true);
+    });
+    item.append(button);
+    return item;
+  }
   if (archiveView === 'moderation') return article(date(row.stamp),row.actor + ' · ' + row.action + ' · ' + row.target);
   return article(date(row.stamp) + ' · ' + row.sender + ' → ' + (row.private ? row.recipient + ' (privato)' : row.recipient),row.message);
 }
@@ -159,10 +184,14 @@ async function loadArchive(focus = false) {
   const requested = ++requestNumber;
   previous.disabled = nextPage.disabled = true;
   try {
-    const result = await post('jirc-history',{id:archiveRoom,view:archiveView,offset:archivePage*50});
+    const body = {id:archiveRoom,view:archiveView,offset:archivePage*50};
+    if (archiveView === 'days' && dayCursors[archivePage]) body.before = dayCursors[archivePage];
+    if (archiveView === 'messages' && historyDay.value) body.day = historyDay.value;
+    const result = await post('jirc-history',body);
     if (requestNumber !== requested) return;
     historyTitle.textContent = result.room ? 'Storico · ' + result.room.title : 'Storico stanze';
     get('historyBack').hidden = !archiveRoom;
+    get('historyDayPicker').hidden = !archiveRoom || archiveView !== 'messages';
     for (const [name,button] of Object.entries(views)) {
       button.hidden = !archiveRoom;
       button.setAttribute('aria-pressed',String(name === archiveView));
@@ -171,6 +200,7 @@ async function loadArchive(focus = false) {
     historyRows.start = archivePage*50+1;
     previous.hidden = archivePage === 0;
     nextPage.hidden = !result.more;
+    if (archiveView === 'days' && result.more) dayCursors[archivePage+1] = result.rows.at(-1).start;
     historyStatus.textContent = result.rows.length ? '' : 'Nessuna voce registrata.';
     if (focus) historyTitle.focus();
   } catch {
@@ -185,6 +215,7 @@ for (const [name,button] of Object.entries(views)) button.addEventListener('clic
   archivePage = 0;
   loadArchive();
 });
+historyDay.addEventListener('change',() => {archivePage=0;loadArchive();});
 previous.addEventListener('click',() => {archivePage--;loadArchive();});
 nextPage.addEventListener('click',() => {archivePage++;loadArchive();});
 openArchive(new URL(location.href).searchParams.get('archivio'));
@@ -198,7 +229,15 @@ async function refresh() {
         const link = document.createElement('a');
         link.href = roomUrl('operatore',room.id);
         link.textContent = 'Entra';
-        row.append(archiveLink(room), ' · ' + room.people.length + ' online · ',link);
+        const kill = document.createElement('button');
+        kill.type = 'button'; kill.textContent = 'KillChan';
+        kill.addEventListener('click',async () => {
+          if (!confirm('Chiudere definitivamente ' + room.title + '? Lo storico resterà archiviato.')) return;
+          kill.disabled = true;
+          try { await post('jirc-killchan',{id:room.id,confirm:true}); row.remove(); }
+          catch { statusOutput.textContent = 'Chiusura non riuscita.'; kill.disabled = false; }
+        });
+        row.append(archiveLink(room), ' · ' + room.people.length + ' online · ',link,' ',kill);
         if (room.people.length) row.append(' · ' + room.people.map(person =>
           (person.role === 'member' ? '' : '@') + person.name).join(', '));
         return row;

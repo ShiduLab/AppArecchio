@@ -50,11 +50,14 @@ function jircReservedOperatorNick(string $nick): bool {
     return preg_match('/^jircOp(?:-in|-out)?$/iD', $nick) === 1;
 }
 
-function jircNotice(array &$room, string $kind, string $actor, string $target, int $now, string $reason = ''): void {
+function jircNotice(array &$room, string $kind, string $actor, string $target, int $now, string $reason = '', ?string $address = null): void {
     $id = $room['next'] = max($now*1000,$room['next']+1);
     $room['service'][] = ['id'=>$id,'kind'=>'service','to'=>'all','action'=>$kind,'actor'=>$actor,
         'target'=>$target,'room'=>$room['title'] ?? 'Stanza AppArecchio','time'=>$now];
     if ($reason !== '') $room['service'][array_key_last($room['service'])]['reason'] = $reason;
+    if ($address !== null && filter_var($address,FILTER_VALIDATE_IP)) {
+        $room['service'][array_key_last($room['service'])]['address'] = $address;
+    }
     if (count($room['service']) > 256) array_shift($room['service']);
 }
 
@@ -103,7 +106,7 @@ function jircEndPresence(array &$room, string $id, int $now, bool $timeout = fal
             }
         }
     }
-    jircNotice($room,$action,jircDisplayName($person),'',$now,$timeout ? 'Server Ping timeout' : '');
+    jircNotice($room,$action,jircDisplayName($person),'',$now,$timeout ? 'Server Ping timeout' : '',$person['address'] ?? null);
 }
 
 function jircEndBrowserOperatorPresence(array &$rooms, string $browser, int $now): void {
@@ -136,6 +139,19 @@ function jircResume(array &$room, int $now): array {
     fail(404);
 }
 
+function jircRoomActive(array $room, int $now): bool {
+    if (isset($room['closed'])) return false;
+    if (!empty($room['persistent']) || ($room['expires'] ?? 0) > $now) return true;
+    foreach ($room['members'] ?? [] as $person) {
+        if (($person['role'] ?? '') === 'admin') return true;
+    }
+    return false;
+}
+
+function jircChannelTitle(string $title): string {
+    return '#' . ltrim($title, '#');
+}
+
 function jircLabel(mixed $value): string {
     $value = is_string($value) ? trim($value) : '';
     if (!preg_match('/^[^\p{C}@]{1,50}$/uD',$value)) fail(400);
@@ -148,6 +164,8 @@ function jircNew(array &$rooms, array $body, int $now, bool $operator = false): 
     $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
         && preg_match('~^'.preg_quote($chan,'~').'$~iuD',trim(ltrim($room['title'],'#'))));
     if ($matches) {
+        $matches = array_filter($matches,static fn($room)=>jircRoomActive($room,$now));
+        if (!$matches) fail(410);
         if ($operator) {
             $preferred = array_filter($matches,static fn($room)=>!empty($room['persistent']));
             $id = array_key_first($preferred ?: $matches);
@@ -160,7 +178,7 @@ function jircNew(array &$rooms, array $body, int $now, bool $operator = false): 
         }
         return $existing;
     }
-    if (count($rooms) >= 80) fail(429);
+    if (count(array_filter($rooms,static fn($room)=>!isset($room['closed']))) >= 80) fail(429);
     $invite = token();
     $owner = jircBrowser(true);
     $rooms[digest($invite)] = [
@@ -285,6 +303,7 @@ function jircUniqueMembers(array $members): array {
 function jircList(array $rooms,int $now): array {
     $result = [];
     foreach ($rooms as $id => $room) {
+        if (!jircRoomActive($room,$now)) continue;
         $people = jircUniqueMembers(array_filter($room['members'],static fn($p)=>jircPresent($p,$now)));
         if (!$people && !isset($room['title'])) continue;
         $result[] = [
@@ -294,4 +313,121 @@ function jircList(array $rooms,int $now): array {
         ];
     }
     return $result;
+}
+
+function jircFindChannel(array $rooms, string $title, int $now): string {
+    $pattern = '~^'.preg_quote(ltrim(trim($title),'#'),'~').'$~iuD';
+    $matches = array_filter($rooms,static fn($room)=>isset($room['title'])
+        && preg_match($pattern,ltrim($room['title'],'#')));
+    $active = array_filter($matches,static fn($room)=>jircRoomActive($room,$now));
+    if (!$active) fail($matches ? 410 : 404);
+    $persistent = array_filter($active,static fn($room)=>!empty($room['persistent']));
+    $selected = $persistent ?: $active;
+    if (count($selected) !== 1) fail(409);
+    return array_key_first($selected);
+}
+
+function jircKillChannel(PDO $db,array &$rooms,array $body,int $now): array {
+    if (!jircSignedIn()) fail(403);
+    if (($body['confirm'] ?? false) !== true) fail(400);
+    $id = $body['id'] ?? null;
+    if ($id === null) {
+        $chan = $body['chan'] ?? null;
+        if (!is_string($chan) || !str_starts_with($chan,'#')) fail(400);
+        $id = jircFindChannel($rooms,$chan,$now);
+    }
+    if (!is_string($id) || !isset($rooms[$id])) fail(404);
+    $room = &$rooms[$id];
+    if (!jircRoomActive($room,$now)) fail(410);
+    foreach ($room['events'] as $event) historyMessage($db,$id,$event,$room['members']);
+    $room['closed'] = $now;
+    $room['members'] = $room['live'] = $room['requests'] = $room['grants'] = [];
+    $room['operator'] = null;
+    jircNotice($room,'killchan','@'.jircOperatorNick(jircClient()),'',$now);
+    return ['closed'=>$room['title'] ?? 'Stanza AppArecchio'];
+}
+
+function jircRouteText(PDO $db,array &$rooms,array $body,int $now,bool $official,?string $sourceRoom=null,?string $self=null): array {
+    if ($official && !jircSignedIn()) fail(403);
+    $args = $body['args'] ?? null;
+    $nonce = $body['nonce'] ?? null;
+    if (!is_string($args) || !is_string($nonce) || !preg_match('/^[a-f0-9-]{36}$/D',$nonce)) fail(400);
+    if (preg_match('/^"([#@+][^"]+)"[\t ]+([\s\S]+)$/uD',$args,$parts)) {
+        [, $target, $text] = $parts;
+    } else {
+        if (!preg_match('/^([#@+]\S+)[\t ]+([\s\S]+)$/uD',$args,$parts)) fail(400);
+        [, $target, $text] = $parts;
+        $labels = [];
+        foreach ($rooms as $room) {
+            if (!jircRoomActive($room,$now)) continue;
+            if ($target[0] === '#') {
+                if (isset($room['title'])) $labels[] = jircChannelTitle($room['title']);
+            } else {
+                foreach ($room['members'] as $person) {
+                    $labels[] = $target[0].ltrim(jircDisplayName($person),'@+');
+                }
+            }
+        }
+        foreach ($labels as $label) {
+            if (strlen($label) <= strlen($target)) continue;
+            if (preg_match('~^'.preg_quote($label,'~').'[\t ]+([\s\S]+)$~iuD',$args,$match)) {
+                $target = $label;
+                $text = $match[1];
+            }
+        }
+    }
+    $text = valueOf('text',$text);
+    if (!$official && str_contains($text,'☼')) fail(422);
+    $routes = [];
+    $origin = $sourceRoom === null ? [] : $rooms[$sourceRoom]['members'][$self];
+    $candidates = $target[0] === '#' ? [jircFindChannel($rooms,$target,$now)]
+        : array_keys(($sourceRoom === null ? [] : [$sourceRoom=>$rooms[$sourceRoom]]) + $rooms);
+    foreach ($candidates as $id) {
+        if (!jircRoomActive($rooms[$id],$now)) continue;
+        $people = $rooms[$id]['members'];
+        $sender = $official ? 'server' : ($id === $sourceRoom ? $self : null);
+        if (!$official && $sender === null) {
+            foreach ($people as $memberId=>$person) {
+                if (!empty($origin['browser']) && ($person['browser'] ?? null) === $origin['browser']
+                    && (($origin['role'] ?? '') === 'admin' ? ($person['role'] ?? '') === 'admin'
+                        : (isset($origin['account']) && ($person['account'] ?? null) === $origin['account']))) {
+                    $sender = $memberId;
+                    break;
+                }
+            }
+        }
+        if ($sender === null) continue;
+        if (!$official && jircMuted($rooms[$id],$sender)) {
+            if ($target[0] === '#') fail(423);
+            continue;
+        }
+        if ($target[0] === '#') {
+            $routes[] = [$id,$sender,'all'];
+            break;
+        }
+        foreach ($people as $memberId=>$person) {
+            if ($memberId === $sender || !jircPresent($person,$now)) continue;
+            if (strcasecmp(ltrim(jircDisplayName($person),'@+'),ltrim($target,'@+')) === 0) {
+                $device = !empty($person['browser']) ? 'browser:'.$person['browser'] : 'member:'.$memberId;
+                $routes[$device] ??= [$id,$sender,$memberId];
+            }
+        }
+    }
+    if (!$routes) fail($target[0] === '#' ? 403 : 404);
+    foreach ($routes as [$id,$sender,$recipient]) {
+        $room = &$rooms[$id];
+        foreach ($room['events'] as $event) {
+            if ($event['from'] === $sender && $event['nonce'] === $nonce) continue 2;
+        }
+        $eventId = $room['next'] = max($now*1000,$room['next']+1);
+        $audience = $recipient === 'all' ? array_values(array_diff(array_keys($room['members']),[$sender])) : [$recipient];
+        $room['events'][] = ['id'=>$eventId,'kind'=>'text','nonce'=>$nonce,'time'=>$now,
+            'from'=>$sender,'to'=>$recipient,'people'=>$audience,'seen'=>[],'played'=>[],
+            'senderName'=>$official ? 'Server' : jircDisplayName($room['members'][$sender]),
+            'value'=>$official ? '☼ Server says: "'.$text.'" ☼' : $text];
+        if ($official) $room['events'][array_key_last($room['events'])]['format'] = 'server';
+        historyMessage($db,$id,$room['events'][array_key_last($room['events'])],$room['members']);
+        unset($room);
+    }
+    return ['sent'=>true];
 }

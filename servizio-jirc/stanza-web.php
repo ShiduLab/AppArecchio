@@ -9,7 +9,7 @@ header('X-Content-Type-Options: nosniff');
 $embedded = ($_GET['embedded'] ?? '') === '1';
 $ancestors = $embedded ? "'self'" : "'none'";
 header("Content-Security-Policy: default-src 'none'; script-src 'nonce-$nonce' " . JIRC_PHONE_SCRIPTS . "; style-src 'nonce-$nonce' " . JIRC_PHONE_STYLE . "; img-src 'self' https://www.shidulab.org; connect-src 'self'; base-uri 'none'; frame-ancestors $ancestors; form-action 'none'");
-$channelTitle = $valid ? ('#' . ltrim($title ?? 'AppArecchio','#')) : 'Stanza AppArecchio';
+$channelTitle = $valid ? jircChannelTitle($title ?? 'AppArecchio') : 'Stanza AppArecchio';
 ?><!doctype html>
 <html lang="it">
 <head>
@@ -383,7 +383,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (signature === memberSignature) return;
     memberSignature = signature;
     names = new Map(people.map(person => [person.id, participantName(person)]));
-    if (active !== 'all' && active !== 'previous' && !people.some(person => person.id === active && person.online !== false)) select('all', false);
+    if (!['all','previous','server'].includes(active) && !people.some(person => person.id === active && person.online !== false)) select('all', false);
     const focused = document.activeElement?.dataset.person;
     const role = people.find(person => person.id === self)?.role;
     buttons.clear();
@@ -485,9 +485,9 @@ button{appearance:none}::placeholder{color:#93b5b0}
   ]);
   function append(event) {
     const item = document.createElement('li');
-    if (event.notice) {
+    if (event.notice || event.format === 'server') {
       item.className = 'presence';
-      item.textContent = event.notice;
+      item.textContent = event.notice || event.value;
       feed.append(item);
       empty.hidden = true;
       return;
@@ -516,7 +516,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const title = get('threadTitle');
     title.textContent = id === 'all' || id === 'previous' ? threadName(id) : 'Privato con ' + threadName(id);
     message.setAttribute('aria-label', 'Scrivi in ' + title.textContent);
-    form.hidden = id === 'previous';
+    form.hidden = id === 'previous' || id === 'server';
     message.value = drafts.get(id)?.text || '';
     feed.replaceChildren();
     empty.textContent = id === 'previous' ? 'Non ci sono messaggi precedenti.' : 'Non ci sono ancora messaggi di testo.';
@@ -604,7 +604,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
       currentTopic.textContent = data.topic ? 'Topic: ' + data.topic : '';
       currentTopic.hidden = !data.topic;
       const role = data.members.find(person => person.id === self)?.role;
-      canReadArchive = role === 'operator' || role === 'admin';
+      canReadArchive = Boolean(role);
       if (!canReadArchive) loadArchive.hidden = true;
       else if (!archiveStarted) { archiveStarted = true; restoreArchive(); }
       if (supportId && data.supportClaimed && !data.supportClosed) {
@@ -739,7 +739,10 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (event.data?.type !== 'jirc-terminal-command' || typeof event.data.line !== 'string') return;
     try {
       if (!key) throw new Error('403');
-      const result = await send('jirc-command',{line:event.data.line});
+      const line = event.data.line;
+      const result = /^\/msg\s/i.test(line)
+        ? await send('jirc-msg',{args:line.slice(5),nonce:event.data.request})
+        : await send('jirc-command',{line});
       signal('jirc-terminal-result',{request:event.data.request,result});
       refresh();
     } catch (error) {
@@ -813,6 +816,27 @@ button{appearance:none}::placeholder{color:#93b5b0}
     if (!key || !text || sending || to === 'previous') return;
     const [verb] = text.split(/\s+/,1);
     const localCommand = verb.toLowerCase();
+    if (localCommand === '/srv' || localCommand === '/killchan' ||
+        (localCommand === '/msg' && /^\/msg\s+[#@"]/i.test(text))) {
+      const args = text.slice(verb.length).trimStart();
+      const action = localCommand === '/srv' ? 'jirc-srv' : localCommand === '/msg' ? 'jirc-msg' : 'jirc-killchan';
+      if (localCommand === '/killchan' && !confirm('Chiudere definitivamente ' + args + '? Lo storico resterà archiviato.')) return;
+      const draft = drafts.get(to) || {text};
+      draft.nonce ||= crypto.randomUUID();
+      drafts.set(to,draft);
+      sending = true;
+      try {
+        await send(action,action === 'jirc-killchan' ? {chan:args,confirm:true} : {args,nonce:draft.nonce});
+        drafts.delete(to); message.value = '';
+        status.textContent = action === 'jirc-killchan' ? 'Canale chiuso.' : 'Messaggio inviato.';
+        refresh();
+      } catch (error) {
+        status.textContent = ({400:'Controlla la sintassi del comando.',403:'Permesso negato.',404:'Destinatario non disponibile.',
+          409:'Destinatario ambiguo.',410:'Il canale è chiuso.',422:'Il sigillo ☼ è riservato ai messaggi /srv.',423:'Sei in mute.'})[error.message]
+          || 'Operazione non riuscita.';
+      } finally { sending = false; }
+      return;
+    }
     if (localCommand === '/call') {
       if (!/^\/call\s+@jircOp$/i.test(text)) { status.textContent = 'Uso: /call @jircOp'; return; }
       if (checkingSupport) return;
@@ -932,7 +956,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
           409:'Operazione non disponibile per questo nickname.'
         })[error.message] || 'Comando non riuscito.';
       } else {
-        status.textContent = error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : error.message === '423' ? 'Sei in mute in questa stanza. Il testo è ancora qui.' : 'Invio non riuscito. Il testo è ancora qui.';
+        status.textContent = error.message === '422' ? 'Il sigillo ☼ è riservato ai messaggi /srv.'
+          : error.message === '409' ? 'Nessun altro partecipante a cui inviare.' : error.message === '423' ? 'Sei in mute in questa stanza. Il testo è ancora qui.' : 'Invio non riuscito. Il testo è ancora qui.';
       }
     } finally {
       sending = false;

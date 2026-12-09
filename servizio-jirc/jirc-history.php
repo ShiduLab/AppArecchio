@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS archive_messages (
     room TEXT NOT NULL, id INTEGER NOT NULL, stamp INTEGER NOT NULL, sender TEXT NOT NULL,
     recipient TEXT NOT NULL, private INTEGER NOT NULL, message TEXT NOT NULL, format TEXT, PRIMARY KEY (room,id)
 );
+CREATE INDEX IF NOT EXISTS archive_messages_day ON archive_messages (room,stamp);
 CREATE TABLE IF NOT EXISTS archive_sessions (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL, member TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
     started INTEGER, observed INTEGER NOT NULL, last_seen INTEGER NOT NULL, ended INTEGER,
@@ -104,7 +105,9 @@ function historyMessage(PDO $db,string $room,array $event,array $members): void 
     if ($event['kind'] !== 'text') return;
     $to = $event['to'] ?? null;
     $sender = $event['senderName'] ?? '';
-    if (!in_array($sender,['@jircOp-in','@jircOp-out'],true)) {
+    if (($event['format'] ?? null) === 'server' && $event['from'] === 'server') {
+        $sender = 'Server';
+    } elseif (!in_array($sender,['@jircOp-in','@jircOp-out'],true)) {
         $sender = $members[$event['from']]['name'] ?? 'Nickname non disponibile';
     }
     historyQuery($db,'INSERT OR IGNORE INTO archive_messages (room,id,stamp,sender,recipient,private,message,format) VALUES (?,?,?,?,?,?,?,?)',[
@@ -180,7 +183,7 @@ function historyStoreNotices(PDO $db,array $rooms,array $before): void {
     }
     usort($notices,static fn($a,$b)=>$a[1]['id'] <=> $b[1]['id']);
     foreach ($notices as [$id,$event]) {
-        $notice = array_intersect_key($event,array_flip(['action','actor','target','room','time','reason']));
+        $notice = array_intersect_key($event,array_flip(['action','actor','target','room','time','reason','address']));
         historyQuery($db,'INSERT OR IGNORE INTO archive_service (room,event,notice) VALUES (?,?,?)',
             [$id,$event['id'],json_encode($notice,JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
     }
@@ -205,6 +208,14 @@ function historyServiceFeed(PDO $db,array $data): array {
     ];
 }
 
+function jircRomeDate(int $stamp): DateTimeImmutable {
+    return (new DateTimeImmutable('@'.intdiv($stamp,1000)))->setTimezone(new DateTimeZone('Europe/Rome'));
+}
+
+function jircDayStart(int $stamp): int {
+    return jircRomeDate($stamp)->setTime(0,0)->getTimestamp()*1000;
+}
+
 function historyOutput(PDO $db,array $body,int $now,?array $liveRooms = null): array {
     $id = $body['id'] ?? null;
     $offset = max(0,min(100000000,(int)($body['offset'] ?? 0)));
@@ -220,7 +231,24 @@ function historyOutput(PDO $db,array $body,int $now,?array $liveRooms = null): a
     $room = historyQuery($db,'SELECT * FROM archive_rooms WHERE id=?',[$id])->fetch(PDO::FETCH_ASSOC);
     if (!$room) fail(404);
     $view = $body['view'] ?? 'messages';
-    if ($view === 'messages') {
+    if ($view === 'days') {
+        $before = $body['before'] ?? jircDayStart($now);
+        if (!is_int($before) || $before < 1) fail(400);
+        $rows = [];
+        for ($i=0; $i<$scan; $i++) {
+            $stamp = historyQuery($db,'SELECT MAX(stamp) FROM archive_messages WHERE room=? AND stamp<?',[$id,$before])->fetchColumn();
+            if ($stamp === null || $stamp === false) break;
+            $day = jircRomeDate((int)$stamp);
+            $before = jircDayStart((int)$stamp);
+            $rows[] = ['day'=>$day->format('Y-m-d'),'start'=>$before];
+        }
+    } elseif ($view === 'messages' && isset($body['day'])) {
+        $day = is_string($body['day']) ? DateTimeImmutable::createFromFormat('!Y-m-d',$body['day'],new DateTimeZone('Europe/Rome')) : false;
+        if (!$day || $day->format('Y-m-d') !== $body['day']) fail(400);
+        $rows = historyQuery($db,"SELECT stamp,sender,recipient,private,message FROM archive_messages
+            WHERE room=? AND stamp>=? AND stamp<? ORDER BY id LIMIT $scan OFFSET $offset",
+            [$id,$day->getTimestamp()*1000,$day->modify('+1 day')->getTimestamp()*1000])->fetchAll(PDO::FETCH_ASSOC);
+    } elseif ($view === 'messages') {
         $rows = historyQuery($db,"SELECT stamp,sender,recipient,private,message FROM archive_messages WHERE room=? ORDER BY id LIMIT $scan OFFSET $offset",[$id])->fetchAll(PDO::FETCH_ASSOC);
     } elseif ($view === 'sessions') {
         $liveRooms ??= historyStoredRooms($db);

@@ -131,27 +131,31 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
     if (in_array($action,['jirc-create','room','join','jirc-resume'],true) && jircGloballyBanned($db,jircIp())) fail(451);
     if ($action === 'jirc-create') return jircNew($rooms,$body,$now);
     if ($action === 'jirc-list') return ['rooms'=>jircList($rooms,$now)];
+    if ($action === 'jirc-killchan') return jircKillChannel($db,$rooms,$body,$now);
+    if ($action === 'jirc-srv') return jircRouteText($db,$rooms,$body,$now,true);
     if ($action === 'jirc-admin-join') {
         $id = $body['id'] ?? '';
         if (!is_string($id) || !isset($rooms[$id])) fail(404);
+        if (!jircRoomActive($rooms[$id],$now)) fail(410);
         $room = &$rooms[$id];
         $before = $room['members'];
         $result = jircJoin($room,$body,$now,true);
+        $room['persistent'] = true;
         $member = $result['id'];
         $room['members'][$member]['client'] = jircClient();
         if (!isset($before[$member]) || !jircPresent($before[$member],$now)) {
-            jircNotice($room,'join',jircDisplayName($room['members'][$member]),'',$now);
+            jircNotice($room,'join',jircDisplayName($room['members'][$member]),'',$now,'',jircIp());
         }
         return $result;
     }
     if ($action === 'room') {
-        if (count($rooms) >= 80) fail(429);
+        if (count(array_filter($rooms,static fn($room)=>!isset($room['closed']))) >= 80) fail(429);
         $invite = token();
         $room = ['expires'=>$now + 30*DAY_MS, 'members'=>[], 'events'=>[], 'live'=>[], 'requests'=>[], 'grants'=>[], 'next'=>0];
         $person = member($room, $body['name'] ?? null, $now);
         $address = jircIp();
         $room['members'][$person['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
-        jircNotice($room,'join',jircDisplayName($room['members'][$person['id']]),'',$now);
+        jircNotice($room,'join',jircDisplayName($room['members'][$person['id']]),'',$now,'',$address);
         $rooms[digest($invite)] = $room;
         return $person + ['invite'=>$invite];
     }
@@ -159,6 +163,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $invite = $body['invite'] ?? null;
         if (!validToken($invite) || !isset($rooms[digest($invite)])) fail(403);
         $joined = &$rooms[digest($invite)];
+        if (!jircRoomActive($joined,$now)) fail(410);
         if ($action === 'jirc-resume') return jircResume($joined,$now);
         if (isset($joined['title']) || isset($joined['bannedIp'])) {
             $before = $joined['members'];
@@ -168,7 +173,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
             $person = &$joined['members'][$result['id']];
             $person['client'] = jircClient();
             if (!isset($before[$result['id']]) || !jircPresent($before[$result['id']],$now)) {
-                jircNotice($joined,'join',jircDisplayName($person),'',$now);
+                jircNotice($joined,'join',jircDisplayName($person),'',$now,'',jircIp());
             }
             unset($person);
             unset($joined['resumeBlocked'][$joined['members'][$result['id']]['browser']]);
@@ -178,7 +183,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $address = jircIp();
         $joined['members'][$result['id']] += ['browser'=>jircBrowser(true),'ip'=>digest($address),'address'=>$address];
         unset($joined['resumeBlocked'][$joined['members'][$result['id']]['browser']]);
-        jircNotice($joined,'join',jircDisplayName($joined['members'][$result['id']]),'',$now);
+        jircNotice($joined,'join',jircDisplayName($joined['members'][$result['id']]),'',$now,'',$address);
         return $result;
     }
     [$roomId, $self] = identity($rooms);
@@ -187,14 +192,18 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $address = jircIp();
         if (isset($room['bannedIp'][digest($address)]) || jircGloballyBanned($db,$address)) fail(451);
     }
-    if ($action === 'jirc-command') return jircCommand($db,$rooms,$roomId,$self,$body['line'] ?? null,$now);
+    if ($action === 'jirc-msg') return jircRouteText($db,$rooms,$body,$now,false,$roomId,$self);
+    if ($action === 'jirc-command') {
+        $line = $body['line'] ?? null;
+        if (is_string($line) && str_contains($line,'☼') && !jircSignedIn()) fail(422);
+        return jircCommand($db,$rooms,$roomId,$self,$line,$now);
+    }
     if ($action === 'jirc-room-history') {
-        if (!in_array($room['members'][$self]['role'] ?? '', ['operator','admin'],true)) fail(403);
         $before = $body['before'] ?? PHP_INT_MAX;
         if (!is_int($before) || $before < 1) fail(400);
         $rows = historyQuery($db,'SELECT id,stamp AS time,sender AS senderName,message AS value,format
-            FROM archive_messages WHERE room=? AND private=0 AND id<? ORDER BY id DESC LIMIT 101',
-            [$roomId,$before])->fetchAll(PDO::FETCH_ASSOC);
+            FROM archive_messages WHERE room=? AND private=0 AND stamp>=? AND id<? ORDER BY id DESC LIMIT 101',
+            [$roomId,jircDayStart($now),$before])->fetchAll(PDO::FETCH_ASSOC);
         $more = count($rows) > 100;
         return ['messages'=>array_reverse(array_slice($rows,0,100)),'more'=>$more];
     }
@@ -215,6 +224,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $nonce = $body['nonce'] ?? null;
         if (!is_string($reason) || !is_string($nonce) || !preg_match('/^[a-f0-9-]{36}$/D',$nonce)) fail(400);
         $reason = trim($reason);
+        if (str_contains($reason,'☼') && !jircSignedIn()) fail(422);
         if (!preg_match('/^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]{1,1500}$/uD',$reason)) fail(400);
         $older = historyQuery($db,'SELECT id FROM jirc_support WHERE room=? AND requester=? AND nonce=?',[$roomId,$self,$nonce])->fetchColumn();
         if ($older !== false) return ['id'=>(int)$older];
@@ -261,6 +271,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $nonce = $body['nonce'] ?? null;
         if (!is_string($nonce) || preg_match('/^[a-f0-9-]{36}$/D', $nonce) !== 1 || !is_string($target)) fail(400);
         $value = valueOf($kind, $body['value'] ?? null);
+        if ($kind === 'text' && str_contains($value,'☼')) fail(422);
         $format = $body['format'] ?? null;
         if ($format !== null && ($kind !== 'text' || !in_array($format,['bold','italic','underline','quote','strike'],true))) fail(400);
         $control = in_array($kind, ['voice-request','voice-accept','voice-stop'], true);
@@ -337,9 +348,12 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         $readCommon = $role === 'admin';
         $joinedAt = $room['members'][$self]['joined'] ?? $room['members'][$self]['lastSeen'];
         $notices = $includeSentText ? ($room['service'] ?? []) : [];
-        if ($role === 'member') $notices = array_filter($notices,static fn($e)=>$e['time'] >= $joinedAt);
+        $dayStart = jircDayStart($now);
+        $notices = array_filter($notices,static fn($event)=>$event['time'] >= $dayStart
+            && ($role !== 'member' || $event['time'] >= $joinedAt));
         $events = array_filter(array_merge($room['events'], $room['live'], $notices), static fn($e)=>
-            $e['id'] > $after && ($e['kind'] === 'service' || in_array($self, $e['people'], true) ||
+            $e['id'] > $after && ($e['kind'] !== 'text' || $e['to'] !== 'all' || $e['time'] >= $dayStart)
+            && ($e['kind'] === 'service' || in_array($self, $e['people'], true) ||
                 ($includeSentText && $e['kind'] === 'text' && isset($e['to']) &&
                     ($e['from'] === $self || ($readCommon && $e['to'] === 'all')))));
         usort($events, static fn($a,$b)=>$a['id'] <=> $b['id']);
@@ -358,6 +372,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
         }
         $page = array_slice($events,0,4);
         foreach ($page as &$event) {
+            unset($event['address']);
             if ($includeSentText && $event['kind'] === 'text' && !isset($event['senderName'])) {
                 $sender = $room['members'][$event['from']] ?? null;
                 $name = $sender === null
@@ -422,7 +437,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 respond(503,['error'=>'Stanze temporaneamente non disponibili']);
             }
             $record = $rooms[$adminRoom ?? digest($invite)] ?? [];
-            $valid = ($record['expires'] ?? 0) > (int)floor(microtime(true)*1000);
+            $valid = jircRoomActive($record,(int)floor(microtime(true)*1000));
             $title = $record['title'] ?? $title;
             if ($chan !== null && $chan !== ltrim($title, '#')) $valid = false;
             if ($valid && $adminRoom === null && isset($record['title']) && jircSignedIn()) {
@@ -436,7 +451,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     respond(404, ['error'=>'Pagina non disponibile']);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, ['error'=>'Metodo non disponibile']);
-if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-room-history','jirc-login','jirc-logout','jirc-resume','jirc-leave','jirc-support-call','jirc-support-status','jirc-support-close-query','jirc-support-inbox','jirc-support-claim','jirc-support-close','jirc-blacklist','jirc-blacklist-edit','jirc-service-feed'], true)) respond(404, ['error'=>'Servizio non disponibile']);
+if (!in_array($action, ['room','join','send','receipt','inbox','jirc-create','jirc-join-channel','jirc-chans','jirc-list','jirc-admin-join','jirc-moderate','jirc-whois','jirc-command','jirc-history','jirc-room-history','jirc-login','jirc-logout','jirc-resume','jirc-leave','jirc-support-call','jirc-support-status','jirc-support-close-query','jirc-support-inbox','jirc-support-claim','jirc-support-close','jirc-blacklist','jirc-blacklist-edit','jirc-service-feed','jirc-killchan','jirc-srv','jirc-msg'], true)) respond(404, ['error'=>'Servizio non disponibile']);
 
 if (str_starts_with($action,'jirc-') && ($_SERVER['HTTP_X_JIRC'] ?? '') !== '1') respond(403,['error'=>'Accesso negato']);
 if (in_array($action,['jirc-list','jirc-admin-join','jirc-history','jirc-support-inbox','jirc-support-claim','jirc-support-close','jirc-blacklist','jirc-blacklist-edit','jirc-service-feed'],true) && !jircSignedIn()) respond(403,['error'=>'Accesso riservato']);
@@ -463,11 +478,19 @@ try {
         $before = historyStoredRooms($db);
         $rooms = $before;
         $now=(int)floor(microtime(true)*1000);
+        $dayStart = jircDayStart($now);
         if ($seed) historySync($db,$before,$before,'',[],[],$now,true);
         foreach ($rooms as $id => &$room) {
-            if ($room['expires'] < $now) {unset($rooms[$id]);continue;}
+            if (isset($room['closed'])) continue;
+            if (!jircRoomActive($room,$now)) {unset($rooms[$id]);continue;}
             jircExpireMembers($room,$now);
-            $room['events'] = array_values(array_filter($room['events'],static fn($e)=>$e['time'] > $now-7*DAY_MS));
+            $room['events'] = array_values(array_filter($room['events'],static function($event) use ($db,$id,$room,$now,$dayStart) {
+                if ($event['kind'] === 'text' && $event['to'] === 'all' && $event['time'] < $dayStart) {
+                    historyMessage($db,$id,$event,$room['members']);
+                    return false;
+                }
+                return $event['time'] > $now-7*DAY_MS;
+            }));
             $room['live'] = array_values(array_filter($room['live'],static fn($e)=>$e['time'] > $now-LIVE_MS));
             $room['requests'] = array_filter($room['requests'], static fn($until)=>$until>$now);
             $room['grants'] = array_filter($room['grants'], static fn($until)=>$until>$now);

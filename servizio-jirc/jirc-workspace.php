@@ -297,8 +297,10 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       clearTimeout(request.timer);
       const result = data.result || {};
       if (data.error) write(room.title + ' · ' + ({
-        400:'Comando o argomenti non validi.',403:'Permesso negato.',404:'Nickname assente.',409:'Operazione non disponibile.'
+        400:'Comando o argomenti non validi.',403:'Permesso negato.',404:'Destinatario assente.',409:'Operazione non disponibile.',
+        410:'Il canale è chiuso.',422:'Il sigillo ☼ è riservato ai messaggi /srv.',423:'Sei in mute.'
       })[data.error]);
+      else if (result.sent) write('Messaggio inviato.');
       else if (result.whois) write(room.title + ' · ' + JSON.stringify(result.whois,null,2));
       else if (typeof result.topic === 'string') write(room.title + ' · ' + (result.topic || 'Nessun topic impostato.'));
       else write(room.title + ' · Comando eseguito.');
@@ -341,12 +343,13 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   };
   const olderNotices = get('olderNotices');
   let olderCursor = null;
-  function noticeRow({action,actor,target,room,time,reason}) {
+  function noticeRow({action,actor,target,room,time,reason,address}) {
     const row = document.createElement('div');
+    const ip = address ? ' [IP ' + address + ']' : '';
     if (action === 'session-timeout' || action === 'session-leave') {
       const cause = action === 'session-timeout' ? 'Server Ping timeout' : 'Disconnected';
       row.textContent = noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
-        + actor + " ha chiuso una sessione: '" + cause + "'. Ancora presente da un'altra sessione. ☼";
+        + actor + " ha chiuso una sessione: '" + cause + "'. Ancora presente da un'altra sessione." + ip + ' ☼';
       return row;
     }
     const nick = action === 'op' || action === 'pull-op' ? '@' + target.replace(/^[@+]/,'')
@@ -355,7 +358,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     const extra = reason && action !== 'ping-timeout' ? ' [' + reason + ']' : '';
     row.textContent = noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
       + actor + ' ' + (Object.hasOwn(actions,action) ? actions[action] : action)
-      + (detail ? ' ' + detail : '') + extra + ' ☼';
+      + (detail ? ' ' + detail : '') + extra + ip + ' ☼';
     return row;
   }
   function setOlder(cursor) {
@@ -494,6 +497,10 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         command.append(field,submit);
         command.addEventListener('submit',async event => {
           event.preventDefault();
+          if (/^\/(srv|msg|killchan)\b/i.test(field.value)) {
+            await execute(field.value.trimStart(),false);
+            return;
+          }
           const match = /^\/ticket(?:\s+#?(\d+))?\s+close$/i.exec(field.value.trim());
           if (!match || (match[1] !== undefined && Number(match[1]) !== Number(data.id))) {
             feedback.textContent = 'Usa ' + field.placeholder + '.';
@@ -529,7 +536,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     const [verb] = line.split(/\s+/,1), command = verb.toLowerCase(), args = line.slice(verb.length).trim();
     if (command === '/help') {
       write('/join #chan  /join #chan +public  /chans  /names');
-      if (canReadSupport) write('/ticket numero close');
+      write('/msg #chan messaggio  /msg @nick messaggio');
+      if (canReadSupport) write('/ticket numero close  /killchan #chan  /srv #chan o @nick messaggio');
       if ([...rooms.values()].some(room => ['admin','operator'].includes(room.role))) write('/kick +nick #chan [motivo]  /op +nick #chan  /ban +nick #chan  /mute +nick #chan  /unmute +nick #chan');
       if ([...rooms.values()].some(room => room.role === 'admin')) write('/whois +nick #chan  /permban +nick #chan');
       return;
@@ -545,7 +553,25 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     }
     if (command === '/names') { write(get('joined').textContent); return; }
     try {
-      if (command === '/chans' || command === '/list') {
+      if (command === '/killchan') {
+        if (!canReadSupport) { write('Comando riservato a @jircOp.'); return; }
+        if (!args.startsWith('#')) { write('Uso: /killchan #chan'); return; }
+        if (!confirm('Chiudere definitivamente ' + args + '? Lo storico resterà archiviato.')) return;
+        const {closed} = await post('jirc-killchan',{chan:args,confirm:true});
+        write(closed + ' chiuso.');
+        refreshOperatorRooms();
+      } else if (command === '/srv') {
+        if (!canReadSupport) { write('Comando riservato a @jircOp.'); return; }
+        await post('jirc-srv',{args,nonce:crypto.randomUUID()});
+        write('Messaggio del Server inviato.');
+      } else if (command === '/msg') {
+        const room = rooms.get(selected)?.role ? rooms.get(selected) : [...rooms.values()].find(item=>item.role);
+        if (!room) { write('Entra in un canale per inviare un messaggio.'); return; }
+        const request = crypto.randomUUID();
+        const timer = setTimeout(() => { pending.delete(request); write('Il server non ha risposto.'); },10000);
+        pending.set(request,{room,timer});
+        room.frame.contentWindow.postMessage({type:'jirc-terminal-command',line:'/msg '+args,request},location.origin);
+      } else if (command === '/chans' || command === '/list') {
         const {details} = await post('jirc-chans',{});
         if (details.length) writeChannels(details);
         else write('Nessun canale attivo.');
@@ -599,16 +625,17 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
         pending.set(request,{room,timer});
         room.frame.contentWindow.postMessage({type:'jirc-terminal-command',line:(command+' '+rest).trim(),request},location.origin);
       } else write('Comando Server sconosciuto. Usa /help.');
-    } catch (error) { write(error.message === '451' ? 'Accesso bloccato.' : 'Comando non riuscito.'); }
+    } catch (error) { write(({400:'Controlla la sintassi del comando.',403:'Permesso negato.',404:'Destinatario non disponibile.',
+      409:'Destinatario ambiguo.',410:'Il canale è chiuso.',451:'Accesso bloccato.'})[error.message] || 'Comando non riuscito.'); }
   }
   commandAssist(get('line'),() => {
-    const commands = ['/join ','/chans','/list','/names','/help'];
+    const commands = ['/join ','/chans','/list','/names','/msg ','/help'];
     const connected = [...rooms.values()];
     if (connected.some(room => room.role)) commands.push('/topic ');
     if (connected.some(room => ['admin','operator'].includes(room.role)))
       commands.push('/kick ','/ban ','/kb ','/op ','/mute ','/unmute ');
     if (connected.some(room => room.role === 'admin')) commands.push('/whois ','/permban ');
-    if (canReadSupport) commands.push('/ticket ');
+    if (canReadSupport) commands.push('/ticket ','/srv ','/killchan ');
     return commands;
   });
   get('command').addEventListener('submit',event => {
