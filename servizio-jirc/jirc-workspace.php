@@ -46,13 +46,13 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   #channels iframe{height:100%}
   .supportPanel{overflow:auto}
 }
-#server.operator-console{--accent:#8dff9e;background:#08110a;color:#a6e9ad;border-color:#376644}
-#server.operator-console #consoleHead,#server.operator-console #command{border-color:#376644}
+#server.operator-console{--accent:#79ff8a;background:#000;color:#7cf589;border-color:#424242}
+#server.operator-console #consoleHead,#server.operator-console #command{border-color:#424242}
 #server.operator-console #consoleHead{color:#8dff9e}
-#server.operator-console #command input{background:#050d07;border-color:#4b8156;color:#aeffbb}
-#server.operator-console #command input::placeholder{color:#83ad8a}
-#server.operator-console button{background:#112418;border-color:#4b8156;color:#a6e9ad}
-#server.operator-console button:hover{background:#1b3d25;color:#b9ffc4}
+#server.operator-console #command input{background:#0b0b0b;border-color:#555;color:#a6ffb1}
+#server.operator-console #command input::placeholder{color:#a1a1a1}
+#server.operator-console button{background:#151515;border-color:#555;color:#7cf589}
+#server.operator-console button:hover{background:#292929;color:#a6ffb1}
 #server.operator-console :focus-visible{outline-color:var(--accent)}
 <?php jircCommandAssistStyle(); ?>
 </style><?php jircPhone($nonce); ?></head>
