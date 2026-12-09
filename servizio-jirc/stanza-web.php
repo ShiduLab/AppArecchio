@@ -130,7 +130,7 @@ button{appearance:none}::placeholder{color:#93b5b0}
 <ul id="members"></ul>
 <dialog id="moderation" aria-labelledby="moderationTitle">
 <h2 id="moderationTitle">Moderazione</h2>
-<form method="dialog"><button id="whois" value="whois" hidden>Who-is?</button> <button id="mute" value="mute">Mute</button> <button value="kick">Kick</button> <button value="ban">Ban</button> <button id="pullOp" value="pull-op" hidden>Pull Op</button> <button value="cancel">Chiudi</button></form>
+<form method="dialog"><button value="query">Apri privato</button> <button value="copy">Copia nick</button> <button id="whois" value="whois" hidden>Who-is?</button> <button id="mute" value="mute">Mute</button> <button value="kick">Kick</button> <button value="ban">Ban</button> <button id="pullOp" value="pull-op" hidden>Pull Op</button> <button value="cancel">Chiudi</button></form>
 </dialog>
 </nav>
 </aside>
@@ -303,20 +303,25 @@ button{appearance:none}::placeholder{color:#93b5b0}
     }
   }
   const moderation = get('moderation');
+  let roomPeople = new Map();
   let target;
-  function moderate(person, role, x, y) {
+  function moderate(person, x, y) {
+    const role = roomPeople.get(self)?.role;
+    const online = Boolean(person.id && roomPeople.has(person.id) && roomPeople.get(person.id).online !== false);
     const ownRow = person.id === self;
-    moderation.querySelector('[value="kick"]').hidden = ownRow;
-    moderation.querySelector('[value="ban"]').hidden = ownRow;
-    get('whois').hidden = role !== 'admin';
+    const canModerate = online && !ownRow && person.role !== 'admin' && ['admin','operator'].includes(role);
+    moderation.querySelector('[value="query"]').hidden = !online || ownRow;
+    moderation.querySelector('[value="kick"]').hidden = !canModerate && !(role === 'admin' && online);
+    moderation.querySelector('[value="ban"]').hidden = !canModerate;
+    get('whois').hidden = role !== 'admin' || !online;
     const mute = get('mute');
-    mute.hidden = ownRow;
+    mute.hidden = !canModerate;
     mute.value = person.muted ? 'unmute' : 'mute';
     mute.textContent = person.muted ? 'Unmute' : 'Mute';
-    get('pullOp').hidden = ownRow || role !== 'admin' || person.role !== 'member';
+    get('pullOp').hidden = !canModerate || role !== 'admin' || person.role !== 'member';
     target = person;
     moderation.returnValue = 'cancel';
-    get('moderationTitle').textContent = person.name;
+    get('moderationTitle').textContent = person.id ? participantName(person) : person.name;
     moderation.style.left = '0px';
     moderation.style.top = '0px';
     moderation.showModal();
@@ -327,6 +332,19 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const top = y + height + margin > viewport.clientHeight ? y - height : y;
     moderation.style.left = Math.max(margin,Math.min(left,viewport.clientWidth-width-margin)) + 'px';
     moderation.style.top = Math.max(margin,Math.min(top,viewport.clientHeight-height-margin)) + 'px';
+  }
+  function bindUserMenu(element, getPerson) {
+    function open(event) {
+      const person = getPerson();
+      if (!person) return;
+      event.preventDefault();
+      const {left,bottom} = element.getBoundingClientRect();
+      moderate(person,event.clientX || left,event.clientY || bottom);
+    }
+    element.addEventListener('contextmenu',open);
+    element.addEventListener('keydown',event => {
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event);
+    });
   }
   moderation.addEventListener('click', event => {
     if (event.target !== moderation) return;
@@ -349,7 +367,14 @@ button{appearance:none}::placeholder{color:#93b5b0}
   }
   moderation.addEventListener('close', async () => {
     const kind = moderation.returnValue;
+    if (kind === 'query') { select(target.id); return; }
+    if (kind === 'copy') {
+      try { await navigator.clipboard.writeText(target.id ? participantName(target) : target.name); }
+      catch { status.textContent = 'Copia del nick non riuscita.'; }
+      return;
+    }
     if (!['whois','mute','unmute','kick','ban','pull-op'].includes(kind)) return;
+    if (kind === 'kick' && target.role === 'admin' && !confirm('Scollegare la sessione ' + participantName(target) + '?')) return;
     try {
       if (kind === 'whois') {
         showWhois(await send('jirc-whois',{target:target.id}));
@@ -382,10 +407,10 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const signature = JSON.stringify(people);
     if (signature === memberSignature) return;
     memberSignature = signature;
+    roomPeople = new Map(people.map(person => [person.id,person]));
     names = new Map(people.map(person => [person.id, participantName(person)]));
     if (!['all','previous','server'].includes(active) && !people.some(person => person.id === active && person.online !== false)) select('all', false);
     const focused = document.activeElement?.dataset.person;
-    const role = people.find(person => person.id === self)?.role;
     buttons.clear();
     members.replaceChildren(...visibleMembers(people).map(person => {
       const row = document.createElement('li');
@@ -399,27 +424,8 @@ button{appearance:none}::placeholder{color:#93b5b0}
         buttons.set(person.id, button);
         row.append(button);
       }
-      const ownRow = person.id === self;
-      const canOpenMenu = ownRow ? role === 'admin' :
-        person.role !== 'admin' && (role === 'admin' || role === 'operator');
-      if (canOpenMenu) {
-        if (ownRow) row.tabIndex = 0;
-        row.addEventListener('contextmenu', event => {
-          event.preventDefault();
-          if (event.clientX || event.clientY) {
-            moderate(person,role,event.clientX,event.clientY);
-          } else {
-            const {left,bottom} = row.getBoundingClientRect();
-            moderate(person,role,left,bottom);
-          }
-        });
-        row.addEventListener('keydown', event => {
-          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-          event.preventDefault();
-          const {left,bottom} = row.getBoundingClientRect();
-          moderate(person,role,left,bottom);
-        });
-      }
+      if (person.id === self) row.tabIndex = 0;
+      bindUserMenu(row,() => roomPeople.get(person.id));
       return row;
     }));
     updateButtons();
@@ -500,6 +506,12 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const operator = /^@jircOp(?:-in|-out)?$/i.test(sender) ? sender
       : /^jircOp$/i.test(sender) ? '@jircOp' : '';
     author.textContent = operator || (event.from === self ? 'Tu' : sender);
+    author.tabIndex = 0;
+    bindUserMenu(author,() => roomPeople.get(event.from) || (() => {
+      const match = [...roomPeople.values()].filter(person =>
+        person.name.replace(/^[@+]+/,'').toLowerCase() === sender.replace(/^[@+]+/,'').toLowerCase());
+      return match.length === 1 ? match[0] : {name:sender};
+    })());
     const text = document.createElement('span');
     if (['bold','italic','underline','strike'].includes(event.format)) text.classList.add('text-' + event.format);
     if (event.format === 'quote') text.append('"');
@@ -532,7 +544,18 @@ button{appearance:none}::placeholder{color:#93b5b0}
     const id = event.to === 'all' ? 'all' : !event.to ? 'previous' : event.from === self ? event.to : event.from;
     if (!history.has(id)) history.set(id, new Map());
     const thread = history.get(id);
-    if (thread.has(event.id)) return;
+    const saved = thread.get(event.id);
+    if (saved) {
+      if (saved.from === null && /^@jircOp-(in|out)$/.test(event.senderName || '') && saved.senderName !== event.senderName) {
+        thread.set(event.id,{...saved,from:event.from,senderName:event.senderName});
+        if (id === active) {
+          const offset = feedPane.scrollTop;
+          select(active,false);
+          feedPane.scrollTop = offset;
+        }
+      }
+      return;
+    }
     thread.set(event.id, event);
     if (id !== 'all' && id !== 'previous') ensureQueryTab(id,id === event.from ? event.senderName : undefined);
     if (id === 'previous') previous.hidden = false;

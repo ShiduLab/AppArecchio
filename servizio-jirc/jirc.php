@@ -249,10 +249,10 @@ function jircModerate(array &$room, string $self, array $body): array {
     $id = $body['target'] ?? null;
     $kind = $body['kind'] ?? null;
     if (!in_array($role,['operator','admin'],true)) fail(403);
-    if (!is_string($id) || $id === $self || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','op','pull-op'],true)) fail(400);
+    if (!is_string($id) || !isset($room['members'][$id]) || !in_array($kind,['mute','unmute','kick','ban','op','pull-op'],true)) fail(400);
     $person = $room['members'][$id];
     $targetRole = $person['role'] ?? 'member';
-    if ($targetRole === 'admin') fail(403);
+    if (($id === $self || $targetRole === 'admin') && !($role === 'admin' && $kind === 'kick')) fail(403);
     if ($kind === 'op' || $kind === 'pull-op') {
         if ($kind === 'pull-op' && $role !== 'admin') fail(403);
         if ($targetRole !== 'member') fail(400);

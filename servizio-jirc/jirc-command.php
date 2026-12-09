@@ -47,7 +47,8 @@ function jircCommand(PDO $db, array &$rooms, string $roomId, string $self, mixed
         if (!isset($person['address'])) fail(404);
         return ['whois'=>jircWho($person,$now)];
     }
-    if ($target === $self || ($person['role'] ?? '') === 'admin') fail(403);
+    if (($target === $self || ($person['role'] ?? '') === 'admin')
+        && !(($actor['role'] ?? '') === 'admin' && $kind === 'kick')) fail(403);
 
     if ($kind === 'permban') {
         if (empty($person['ip'])) fail(409);
