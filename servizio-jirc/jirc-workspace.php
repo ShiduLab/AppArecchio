@@ -20,6 +20,8 @@ button{cursor:pointer}button[aria-selected=true],button:hover{background:#244046
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent)}
 #server{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:20rem;height:calc(100dvh - 5rem);background:#0b1113;border:1px solid #35565a;border-radius:.4rem;font:1rem/1.5 ui-monospace,Consolas,monospace}
 #consoleHead{padding:.45rem .8rem;border-bottom:1px solid #35565a}#consoleHead p{margin:0}
+#operatorLogout{float:inline-end;margin-inline-start:.5rem;padding:.15rem .4rem}
+#otherSessions button{padding:.1rem .35rem;margin-inline-end:.25rem}
 #terminal{overflow:auto;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
 #terminal div{min-height:1.5em}#terminal .input{color:var(--accent)}
 #command{border-top:1px solid #35565a;padding:.45rem .8rem;margin:0;align-items:center}
@@ -59,7 +61,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
 <body><main>
 <nav id="tabs" role="tablist" aria-label="Server e canali"><button id="serverTab" role="tab" aria-selected="true" aria-controls="server">Server</button></nav>
 <section id="server"<?= jircSignedIn() ? ' class="operator-console"' : '' ?> role="tabpanel" aria-labelledby="serverTab">
-<header id="consoleHead"><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p></header>
+<header id="consoleHead"><button id="operatorLogout" type="button" hidden>Logout</button><p id="identity">jirc.shidulab.org</p><p id="joined">Stanze aperte: nessuna</p><p id="otherSessions" hidden></p></header>
 <div id="terminal" role="log" aria-label="Terminale Server" tabindex="0"></div>
 <form id="command"><span aria-hidden="true">&gt;</span><input id="line" aria-label="Comando Server" placeholder="/help" maxlength="1024" autocomplete="off" spellcheck="false" required><button>Invia</button></form>
 <dialog id="inviteDialog" aria-labelledby="inviteTitle"><h2 id="inviteTitle">Stanza a invito</h2>
@@ -75,6 +77,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   const sessionKey = 'jircnet-workspace-v1';
   const rooms = new Map();
   const supportTabs = new Map();
+  let operatorRooms = [], readingRooms = false, otherRoomsSignature = '';
   let canReadSupport = <?=jircSignedIn() ? 'true' : 'false'?>;
   const terminal = get('terminal'), pending = new Map();
   let expectedInvite = '';
@@ -141,6 +144,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
     server.hidden = selected !== 'server';
     server.classList.toggle('operator-console',
       canReadSupport || [...rooms.values()].some(room => room.role === 'admin'));
+    get('operatorLogout').hidden = !canReadSupport;
     get('serverTab').setAttribute('aria-selected',String(selected === 'server'));
     const serverNick = canReadSupport ? '@jircOp' : nick;
     get('identity').textContent = serverNick ? 'Nick ' + serverNick + ' · Server jirc.shidulab.org'
@@ -155,6 +159,24 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       if (room.people.length) list.push(room.title + ' [' + room.people.join(', ') + ']');
     }
     get('joined').textContent = 'Stanze aperte: ' + (list.join(' · ') || 'nessuna');
+    const elsewhere = get('otherSessions');
+    const otherRooms = canReadSupport ? operatorRooms.filter(room => !rooms.has(room.id)) : [];
+    elsewhere.hidden = !otherRooms.length;
+    const signature = JSON.stringify(otherRooms.map(room => [room.id,room.title]));
+    if (signature !== otherRoomsSignature) {
+      otherRoomsSignature = signature;
+      elsewhere.replaceChildren('Attive in altre sessioni: ');
+      for (const room of otherRooms) {
+        const button = document.createElement('button');
+        button.textContent = '#' + room.title.replace(/^#+/,'');
+        button.addEventListener('click', () => {
+          const url = new URL(endpoint);
+          url.searchParams.set('operatore',room.id);
+          open(url);
+        });
+        elsewhere.append(button);
+      }
+    }
     for (const [id,request] of supportTabs) {
       request.panel.hidden = selected !== id;
       request.tab.setAttribute('aria-selected',String(selected === id));
@@ -317,6 +339,12 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   let olderCursor = null;
   function noticeRow({action,actor,target,room,time,reason}) {
     const row = document.createElement('div');
+    if (action === 'session-timeout' || action === 'session-leave') {
+      const cause = action === 'session-timeout' ? 'Server Ping timeout' : 'Disconnected';
+      row.textContent = noticeTime.format(time) + '  #' + room.replace(/^#+/,'') + '  ☼ '
+        + actor + " ha chiuso una sessione: '" + cause + "'. Ancora presente da un'altra sessione. ☼";
+      return row;
+    }
     const nick = action === 'op' || action === 'pull-op' ? '@' + target.replace(/^[@+]/,'')
       : action === 'kick' && !/^[@+]/.test(target) ? '+' + target : target;
     const detail = action === 'leave' ? "'Disconnected'" : nick;
@@ -352,6 +380,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
           canReadSupport = true;
           render();
           refreshSupport();
+          refreshOperatorRooms();
         }
         if (noticeCursor === null) {
           terminal.append(olderNotices);
@@ -371,6 +400,38 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
       }
     } finally { readingNotices = false; }
   }
+  async function refreshOperatorRooms() {
+    if (!canReadSupport || readingRooms) return;
+    readingRooms = true;
+    try {
+      const result = await post('jirc-list',{});
+      operatorRooms = result.rooms.filter(room => room.people.some(person => person.role === 'admin'));
+      render();
+    } catch (error) {
+      if (error.message === '403') {
+        operatorRooms = [];
+        render();
+      }
+    } finally { readingRooms = false; }
+  }
+  get('operatorLogout').addEventListener('click',async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await post('jirc-logout',{});
+      try {
+        sessionStorage.removeItem(sessionKey);
+        sessionStorage.removeItem('jircnet-nick');
+        for (const key of Object.keys(sessionStorage)) {
+          if (key.startsWith('apparecchio-browser-room:')) sessionStorage.removeItem(key);
+        }
+      } catch {}
+      location.replace('?action=jirc');
+    } catch {
+      write('Logout non riuscito. Riprova.');
+      button.disabled = false;
+    }
+  });
   const ticketNumber = id => String(id).padStart(3,'0');
   function removeSupport(number) {
     const id = 'support' + number, item = supportTabs.get(id);
@@ -576,6 +637,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   render();
   refreshNotices();
   if (canReadSupport) refreshSupport();
+  refreshOperatorRooms();
+  setInterval(refreshOperatorRooms,15000);
   setInterval(() => {
     if (canReadSupport) {
       refreshNotices();
@@ -585,6 +648,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 4.5rem);border:0}
   document.addEventListener('visibilitychange',() => {
     if (!document.hidden) {
       refreshNotices();
+      refreshOperatorRooms();
       if (canReadSupport) refreshSupport();
     }
   });

@@ -242,9 +242,7 @@ function apply(PDO $db, array &$rooms, string $action, array $body, int $now): a
     if ($action === 'jirc-leave') {
         $browser = $room['members'][$self]['browser'] ?? '';
         if ($browser !== '' && ($room['members'][$self]['role'] ?? '') !== 'admin') $room['resumeBlocked'][$browser] = true;
-        jircNotice($room,'leave',jircDisplayName($room['members'][$self]),'',$now);
-        unset($room['members'][$self]);
-        if (($room['operator'] ?? null) === $self) $room['operator'] = null;
+        jircEndPresence($room,$self,$now);
         return ['ok'=>true];
     }
     if ($now - ($room['members'][$self]['lastSeen'] ?? 0) >= 5000) {
@@ -443,7 +441,6 @@ try {
     if ($raw === false || strlen($raw)>MAX_BYTES) fail(413);
     $data = json_decode($raw,true);
     if (!is_array($data)) fail(400);
-    if ($action === 'jirc-logout') respond(200,jircLogout());
     $directory = __DIR__ . '/.apparecchio';
     if (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory)) fail(503);
     umask(0077);
@@ -475,7 +472,9 @@ try {
         if (!$db->query('SELECT 1 FROM archive_service LIMIT 1')->fetchColumn()) {
             historyStoreNotices($db,$before,[]);
         }
+        if ($action === 'jirc-logout' && jircSignedIn()) jircEndBrowserOperatorPresence($rooms,jircBrowser(),$now);
         $result = match ($action) {
+            'jirc-logout' => ['ok'=>true],
             'jirc-history' => historyOutput($db,$data,$now,$rooms),
             'jirc-service-feed' => historyServiceFeed($db,$data),
             default => apply($db,$rooms,$action,$data,$now),
@@ -488,6 +487,7 @@ try {
             historyQuery($db,'INSERT INTO relay VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',[$encoded]);
         }
         $db->commit();
+        if ($action === 'jirc-logout') $result = jircLogout();
     } finally {flock($lock,LOCK_UN);fclose($lock);}
     if (($result['invalidCredentials'] ?? false) === true) respond(401,['error'=>'Credenziali non valide']);
     respond(200,$result);

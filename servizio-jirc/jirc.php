@@ -73,10 +73,36 @@ function jircPresent(array $person, int $now): bool {
 function jircExpireMembers(array &$room, int $now): void {
     foreach ($room['members'] as $id=>$person) {
         if (jircPresent($person,$now)) continue;
-        jircNotice($room,'ping-timeout',jircDisplayName($person),'',$now,'Server Ping timeout');
-        unset($room['members'][$id]);
-        if (($room['operator'] ?? null) === $id) $room['operator'] = null;
+        jircEndPresence($room,$id,$now,true);
     }
+}
+
+function jircEndPresence(array &$room, string $id, int $now, bool $timeout = false): void {
+    $person = $room['members'][$id];
+    unset($room['members'][$id]);
+    if (($room['operator'] ?? null) === $id) $room['operator'] = null;
+    $action = $timeout ? 'ping-timeout' : 'leave';
+    if (($person['role'] ?? '') === 'admin') {
+        foreach ($room['members'] as $other) {
+            if (($other['role'] ?? '') === 'admin' && jircPresent($other,$now)) {
+                $action = $timeout ? 'session-timeout' : 'session-leave';
+                break;
+            }
+        }
+    }
+    jircNotice($room,$action,jircDisplayName($person),'',$now,$timeout ? 'Server Ping timeout' : '');
+}
+
+function jircEndBrowserOperatorPresence(array &$rooms, string $browser, int $now): void {
+    if ($browser === '') return;
+    foreach ($rooms as &$room) {
+        foreach ($room['members'] as $id=>$person) {
+            if (($person['role'] ?? '') === 'admin' && ($person['browser'] ?? '') === $browser) {
+                jircEndPresence($room,$id,$now);
+            }
+        }
+    }
+    unset($room);
 }
 
 function jircResume(array &$room, int $now): array {

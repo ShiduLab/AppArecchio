@@ -427,6 +427,11 @@ button{appearance:none}::placeholder{color:#93b5b0}
   }
   function serviceNotice(event) {
     const {action,actor,target,room,time} = event;
+    if (action === 'session-timeout' || action === 'session-leave') {
+      const reason = action === 'session-timeout' ? 'Server Ping timeout' : 'Disconnected';
+      return '☼ ' + actor + " ha chiuso una sessione: '" + reason
+        + "'. Ancora presente da un'altra sessione. " + noticeTime.format(time) + ' ☼';
+    }
     if (action === 'ping-timeout') {
       return "☼ " + actor + " ha lasciato la stanza [Reason] 'Server Ping timeout' " + noticeTime.format(time) + " ☼";
     }
