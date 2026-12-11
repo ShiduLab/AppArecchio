@@ -9,7 +9,7 @@ import java.util.TreeMap;
 final class TranslationPanel implements AutoCloseable {
     private final Activity activity;
     private final Button transcribe, translate;
-    private final Spinner language;
+    private final Spinner language, recognitionMode;
     private final TextView status, transcript;
     private final Switch original, italian, speech, remote;
     private final ToggleButton events;
@@ -39,6 +39,21 @@ final class TranslationPanel implements AutoCloseable {
         language.setAdapter(adapter);
         language.setContentDescription("Lingua sorgente");
         panel.addView(language);
+        recognitionMode = new Spinner(activity);
+        var modes = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
+            new String[]{"Offline ASC", "Online Android"});
+        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        recognitionMode.setAdapter(modes);
+        recognitionMode.setContentDescription("Modalità di trascrizione");
+        var preferences = activity.getPreferences(Activity.MODE_PRIVATE);
+        recognitionMode.setSelection(preferences.getBoolean("liveRecognitionOnline", false) ? 1 : 0);
+        recognitionMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                preferences.edit().putBoolean("liveRecognitionOnline", position == 1).apply();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        panel.addView(recognitionMode);
         transcribe = new Button(activity);
         transcribe.setText("Trascrivi ambiente");
         transcribe.setOnClickListener(v -> { if (translation == null) start(false); else close(); });
@@ -158,7 +173,9 @@ final class TranslationPanel implements AutoCloseable {
 
     private void start(boolean translateSpeech) {
         String code = codes[language.getSelectedItemPosition()];
-        try { DeviceLanguage.check(activity, code); }
+        var mode = recognitionMode.getSelectedItemPosition() == 1
+            ? DeviceLanguage.LiveMode.ONLINE : DeviceLanguage.LiveMode.OFFLINE;
+        try { DeviceLanguage.checkLive(activity, code, mode); }
         catch (java.io.IOException error) { showStatus(error.getMessage()); return; }
         attached = ListeningService.currentSession();
         if (attached == null) { showStatus("Attiva prima Ascolta con le cuffie."); return; }
@@ -167,16 +184,19 @@ final class TranslationPanel implements AutoCloseable {
         transcript.setText("");
         if (translating && speech.isChecked()) voice = new ItalianVoice(activity);
         translation = new AmbientTranslation(activity, code, this::show, this::showStatus,
-            true, translating, events.isChecked(), eventThreshold.getProgress() / 100f);
+            true, translating, events.isChecked(), eventThreshold.getProgress() / 100f, mode);
         attached.translation(translation);
         updateRemote();
         setVolume();
         language.setEnabled(false);
+        recognitionMode.setEnabled(false);
         transcribe.setEnabled(!translateSpeech);
         translate.setEnabled(translateSpeech);
         if (translateSpeech) translate.setText("Ferma ambiente LIVE");
         else transcribe.setText("Ferma trascrizione");
-        showStatus("In ascolto · " + (translating ? "originale e traduzione" : "trascrizione"));
+        showStatus(mode == DeviceLanguage.LiveMode.ONLINE
+            ? "In ascolto · online. L’audio può essere inviato al servizio Android."
+            : "In ascolto · offline");
     }
 
     private void show(AmbientTranslation.Segment entry) {
@@ -275,6 +295,7 @@ final class TranslationPanel implements AutoCloseable {
         voice = null;
         attached = null;
         language.setEnabled(true);
+        recognitionMode.setEnabled(true);
         transcribe.setEnabled(true);
         translate.setEnabled(true);
         transcribe.setText("Trascrivi ambiente");

@@ -35,6 +35,8 @@ import java.util.function.Consumer;
 import java.io.OutputStream;
 
 final class DeviceLanguage implements AutoCloseable {
+    enum LiveMode { OFFLINE, ONLINE }
+
     record Transcript(String text, String language) {}
 
     private static final Map<String, String> TAGS = Map.of(
@@ -87,9 +89,44 @@ final class DeviceLanguage implements AutoCloseable {
         return recognize(code, source, interim, 17, true);
     }
 
+    static void checkLive(Context context, String code, LiveMode mode) throws IOException {
+        if (mode == LiveMode.OFFLINE) {
+            check(context, code);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isRecognitionAvailable(context)) {
+            throw new IOException("Riconoscimento Android non disponibile.");
+        }
+        if (code.equals("auto") && Build.VERSION.SDK_INT < 34) {
+            throw new IOException("Per rilevare la lingua online serve Android 14 o successivo.");
+        }
+        if (!hasValidatedNetwork(context)) {
+            throw new IOException("Trascrizione online: connessione Internet non disponibile.");
+        }
+    }
+
+    Transcript transcribeLive(String code, LiveMode mode, AudioSource source,
+            Consumer<Transcript> interim) throws Exception {
+        checkLive(context, code, mode);
+        if (mode == LiveMode.ONLINE) {
+            report("Trascrizione online Android in corso");
+            return recognize(code, source, interim, 17, true, true);
+        }
+        if (!AscSpeech.supports(code)) return recognize(code, source, interim, 17, true);
+        var pcm = new java.io.ByteArrayOutputStream();
+        source.write(pcm);
+        if (closed || Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        report("Trascrizione offline ASC in corso");
+        return AscSpeech.transcribe(context, pcm.toByteArray(), code);
+    }
+
     private boolean canUseAndroidFallback(String code) {
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isRecognitionAvailable(context)) return false;
         if (code.equals("auto") && Build.VERSION.SDK_INT < 34) return false;
+        return hasValidatedNetwork(context);
+    }
+
+    private static boolean hasValidatedNetwork(Context context) {
         var connectivity = context.getSystemService(ConnectivityManager.class);
         if (connectivity == null) return false;
         var network = connectivity.getActiveNetwork();
@@ -200,13 +237,14 @@ final class DeviceLanguage implements AutoCloseable {
                 return;
             }
             try {
-                check(context, code);
+                if (!systemFallback) check(context, code);
                 ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
                 reader = pipe[0];
                 writer = pipe[1];
                 Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !systemFallback)
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, reader)
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)

@@ -15,7 +15,7 @@ android {
         applicationId 'org.shidulab.apparecchio.asc'
         minSdk 30
         targetSdk 35
-        versionCode 35
+        versionCode 36
         versionName 'J.1RC.om.asc'
         ndk { abiFilters 'arm64-v8a' }
         buildConfigField 'String', 'OCCHIO_SERVICE', groovy.json.JsonOutput.toJson(serviceUri?.toString() ?: '')

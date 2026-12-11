@@ -21,6 +21,7 @@ final class AmbientTranslation implements AutoCloseable {
     private record Frame(short[] samples, boolean audible) {}
     private final DeviceLanguage engine;
     private final String language;
+    private final DeviceLanguage.LiveMode mode;
     private final Consumer<Segment> show;
     private final Consumer<String> status;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -51,13 +52,14 @@ final class AmbientTranslation implements AutoCloseable {
     private final Thread soundWorker;
 
     AmbientTranslation(android.content.Context context, String language, Consumer<Segment> show, Consumer<String> status) {
-        this(context, language, show, status, false, true, false, .55f);
+        this(context, language, show, status, false, true, false, .55f, DeviceLanguage.LiveMode.OFFLINE);
     }
 
     AmbientTranslation(Context context, String language, Consumer<Segment> show, Consumer<String> status,
-            boolean live, boolean translate, boolean events, float threshold) {
+            boolean live, boolean translate, boolean events, float threshold, DeviceLanguage.LiveMode mode) {
         this.context = context.getApplicationContext();
         this.live = live;
+        this.mode = mode;
         this.translate = translate;
         this.events = events;
         this.threshold = threshold;
@@ -153,7 +155,7 @@ final class AmbientTranslation implements AutoCloseable {
                 leadIn.clear();
                 int id = sequence.incrementAndGet();
                 try {
-                    DeviceLanguage.Transcript result = engine.transcribe(language,
+                    DeviceLanguage.Transcript result = engine.transcribeLive(language, mode,
                         output -> streamSpeech(output, start),
                         interim -> post(new Segment(id, interim.text(), "", true, false, isItalian(interim))));
                     if (result.text().isBlank()) {
@@ -161,7 +163,7 @@ final class AmbientTranslation implements AutoCloseable {
                     } else {
                         boolean spokenItalian = isItalian(result);
                         post(new Segment(id, result.text(), "", false, false, spokenItalian));
-                        if (AscSpeech.supports(language)) update("In ascolto · ASC");
+                        update(mode == DeviceLanguage.LiveMode.ONLINE ? "In ascolto · online" : "In ascolto · offline");
                         if (translate && !spokenItalian
                                 && !pending.offer(new Pending(id, result))) {
                             update("La traduzione è in ritardo. La trascrizione continua.");
@@ -184,7 +186,8 @@ final class AmbientTranslation implements AutoCloseable {
         byte[] pcm = new byte[LIVE_FRAME * 2];
         for (Frame frame : start) writeFrame(output, frame, pcm);
         int pauses = 0;
-        int frameLimit = AscSpeech.supports(language) ? MAX_ASC_FRAMES : MAX_LIVE_FRAMES;
+        int frameLimit = mode == DeviceLanguage.LiveMode.OFFLINE && AscSpeech.supports(language)
+            ? MAX_ASC_FRAMES : MAX_LIVE_FRAMES;
         for (int i = start.length; i < frameLimit && !closed && pauses < PAUSE_FRAMES; i++) {
             Frame next = queue.poll(500, TimeUnit.MILLISECONDS);
             if (next == null) return;

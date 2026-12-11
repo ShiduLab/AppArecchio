@@ -4,7 +4,7 @@ ASC sta per Arabo, Spagnolo e Cinese mandarino. Questa variante ha un identifica
 
 Ambiente Live usa Whisper con un modello multilingue incluso nell’APK per arabo, spagnolo, mandarino, italiano e rilevamento automatico della lingua. Il modello trascrive i campioni prelevati dall’ascolto di Apparecchio e funziona in modalità aereo. La traduzione italiana usa i modelli ML Kit già previsti da Apparecchio e può richiedere rete al primo uso.
 
-Su Android 13 e successivi, se il motore ASC genera un errore e c’è una connessione a Internet, viene tentato il riconoscimento di sistema. La disponibilità dipende dal servizio vocale installato e l’app avvisa che l’audio può essere inviato per la trascrizione. Le due app conservano i profili nei rispettivi archivi.
+In Ambiente LIVE, il selettore **Offline ASC / Online Android** mantiene il motore scelto per l’intera sessione. Offline ASC usa il modello incluso. Online Android richiede Android 13 o successivo e una connessione Internet. Il rilevamento automatico online richiede Android 14 o successivo. In modalità online l’audio può essere inviato al servizio di riconoscimento Android. Le due app conservano i profili nei rispettivi archivi.
 
 ## Compilazione
 
