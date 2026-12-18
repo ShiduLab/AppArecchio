@@ -162,28 +162,48 @@ final class DeviceLanguage implements AutoCloseable {
         }
     }
 
-    String translate(Transcript transcript) throws Exception {
-        if (transcript.language().isBlank()) {
-            throw new IOException("Lingua non rilevata. Scegli la lingua del parlato.");
+    void prepareTranslation(String code) throws IOException, InterruptedException {
+        String source = TranslateLanguage.fromLanguageTag(code.equals("cmn") ? "zh" : code);
+        if (source != null && !TranslateLanguage.ITALIAN.equals(source)) readyTranslator(source);
+    }
+
+    String translate(Transcript transcript) throws IOException, InterruptedException {
+        String tag = transcript.language();
+        if (tag.isBlank() || tag.equals("und") || tag.equals("auto")) {
+            boolean arabic = transcript.text().codePoints().anyMatch(cp ->
+                    Character.isLetter(cp) && Character.UnicodeScript.of(cp) == Character.UnicodeScript.ARABIC);
+            if (!arabic) throw new IOException("Lingua non rilevata. Seleziona la lingua del parlato.");
+            tag = "ar";
         }
-        String language = TranslateLanguage.fromLanguageTag(transcript.language());
-        if (language == null) throw new IOException("Lingua non supportata.");
-        if (TranslateLanguage.ITALIAN.equals(language)) return transcript.text();
+        String source = TranslateLanguage.fromLanguageTag(tag);
+        if (source == null) throw new IOException("Lingua non supportata per la traduzione.");
+        if (TranslateLanguage.ITALIAN.equals(source)) return transcript.text();
+        Translator translator = readyTranslator(source);
+        try {
+            String result = Tasks.await(translator.translate(transcript.text()), 20, TimeUnit.SECONDS);
+            if (result.isBlank()) throw new IOException("Traduzione italiana vuota.");
+            return result;
+        } catch (ExecutionException | TimeoutException error) {
+            throw new IOException("Traduzione italiana non riuscita per questa frase.", error);
+        }
+    }
+
+    private Translator readyTranslator(String source) throws IOException, InterruptedException {
         Translator translator;
         synchronized (translators) {
             if (closed) throw new InterruptedException();
-            translator = translators.computeIfAbsent(language, source -> Translation.getClient(
-                new TranslatorOptions.Builder().setSourceLanguage(source)
+            translator = translators.computeIfAbsent(source, language -> Translation.getClient(
+                new TranslatorOptions.Builder().setSourceLanguage(language)
                     .setTargetLanguage(TranslateLanguage.ITALIAN).build()));
         }
-        report("Preparazione dei modelli di traduzione");
+        var download = translator.downloadModelIfNeeded(new DownloadConditions.Builder().build());
+        if (!download.isComplete()) report("Preparazione dei modelli per la traduzione italiana");
         try {
-            Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()),
-                2, TimeUnit.MINUTES);
-            return Tasks.await(translator.translate(transcript.text()), 12, TimeUnit.SECONDS);
-        } catch (ExecutionException | TimeoutException e) {
-            throw new IOException("Modelli di traduzione non disponibili. Controlla la connessione al primo uso.", e);
+            Tasks.await(download, 2, TimeUnit.MINUTES);
+        } catch (ExecutionException | TimeoutException error) {
+            throw new IOException("Modelli di traduzione non disponibili. Serve Internet per il primo download.", error);
         }
+        return translator;
     }
 
     private void report(String message) {

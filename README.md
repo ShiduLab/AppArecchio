@@ -2,7 +2,9 @@
 
 ## Versioni e manuale
 
-**Ultima Versione Stabile · AppArecchio J.6** · [Scarica l’APK](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6.apk) · [Sorgenti e compilazione](release/J.6)
+**Ultima Versione Stabile · AppArecchio J.6** · [Scarica l’APK](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6-Trascrizione.apk) · [Sorgenti e compilazione](release/J.6) · [Manuale](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#traduzione)
+
+[Archivio della prima J.6](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6.apk)
 
 **Apparecchio J.1RC.om.asc** · Trascrizione offline inclusa per arabo, spagnolo e cinese mandarino · [APK firmato](https://www.shidulab.org/SofficiWare-ShiduLab/Apparecchio-J.1RC.om.asc.apk) · [Sorgenti e compilazione](release/J.1RC.om.asc)
 

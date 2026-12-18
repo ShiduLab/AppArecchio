@@ -230,16 +230,26 @@ final class AmbientTranslation implements AutoCloseable {
     }
 
     private void translatePending() {
+        try {
+            if (!language.equals("auto")) engine.prepareTranslation(language);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (IOException error) {
+            update(error.getMessage());
+        }
         while (!closed) {
             try {
                 Pending next = pending.take();
-                String italian = engine.translate(next.transcript());
-                post(new Segment(next.id(), next.transcript().text(), italian));
-            } catch (InterruptedException e) {
+                try {
+                    String italian = engine.translate(next.transcript());
+                    post(new Segment(next.id(), next.transcript().text(), italian));
+                } catch (IOException error) {
+                    update(error.getMessage());
+                }
+            } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 return;
-            } catch (Exception e) {
-                update(e.getMessage());
             }
         }
     }

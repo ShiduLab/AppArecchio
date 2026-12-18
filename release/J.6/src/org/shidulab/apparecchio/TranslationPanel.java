@@ -1,25 +1,42 @@
 package org.shidulab.apparecchio;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Spannable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.WindowManager;
 
 import android.view.View;
 import android.widget.*;
-import java.util.TreeMap;
+import java.util.HashMap;
 
 final class TranslationPanel implements AutoCloseable {
     private final Activity activity;
-    private final Button transcribe, translate;
+    private static final int PAPER = 0xff18231d;
+    private static final int BRAZIL_GREEN = 0xff009c3b;
+    private static final int BRAZIL_YELLOW = 0xffffdf00;
+    private static final int INK = 0xffb7d1c4;
+    private final Button live;
+    private final Dialog notebook;
     private final Spinner language, recognitionMode;
-    private final TextView status, transcript;
-    private final Switch original, italian, speech, remote;
+    private final TextView status, panelStatus;
+    private final EditText transcript;
+    private final Switch speech, remote;
     private final ToggleButton events;
     private final SeekBar eventThreshold;
-    private final ScrollView history;
     private final SeekBar ambient, translated;
-    private final TreeMap<Integer, AmbientTranslation.Segment> segments = new TreeMap<>();
+    private final HashMap<Integer, Object> untranslated = new HashMap<>();
     private final String[] codes = {"it", "en", "ar", "cmn", "es", "auto"};
     private boolean translating;
-    private boolean readingHistory;
+
     private AmbientTranslation translation, remoteTranslation;
     private final TextView remoteTranscript;
     private ListeningSession attached;
@@ -32,20 +49,53 @@ final class TranslationPanel implements AutoCloseable {
         title.setTextSize(22);
         title.setAccessibilityHeading(true);
         panel.addView(title);
-        language = new Spinner(activity);
+        Button open = new Button(activity);
+        open.setText("Trascrizione");
+        open.setOnClickListener(v -> openNotebook());
+        panel.addView(open);
+        panelStatus = new TextView(activity);
+        panel.addView(panelStatus);
+
+        notebook = new Dialog(activity);
+        notebook.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout paper = new LinearLayout(activity);
+        paper.setOrientation(LinearLayout.VERTICAL);
+        paper.setPadding(dp(16), dp(8), dp(16), dp(12));
+        paper.setFocusableInTouchMode(true);
+        paper.setBackground(shape(PAPER, 14, 0xff286040));
+        notebook.setContentView(paper);
+        notebook.setOnDismissListener(dialog -> close());
+        addRings(paper);
+        TextView heading = new TextView(activity);
+        heading.setText("Trascrizione");
+        heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        heading.setTextSize(21);
+        heading.setTextColor(INK);
+        heading.setAccessibilityHeading(true);
+        paper.addView(heading);
+        language = new Spinner(new android.view.ContextThemeWrapper(activity, android.R.style.Theme_Material));
         String[] languages = {"Italiano", "Inglese", "Arabo standard", "Mandarino", "Spagnolo", "Rileva automaticamente"};
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, languages);
+        Context controls = new android.view.ContextThemeWrapper(activity,
+                android.R.style.Theme_Material);
+        ArrayAdapter<String> adapter = notebookChoices(controls, languages);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         language.setAdapter(adapter);
         language.setContentDescription("Lingua sorgente");
-        panel.addView(language);
-        recognitionMode = new Spinner(activity);
-        var modes = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
-            new String[]{"Offline ASC", "Online Android"});
+        paper.addView(language);
+        recognitionMode = new Spinner(controls);
+        var modes = notebookChoices(controls, new String[]{"Offline ASC", "Online Android"});
         modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         recognitionMode.setAdapter(modes);
         recognitionMode.setContentDescription("Modalità di trascrizione");
         var preferences = activity.getPreferences(Activity.MODE_PRIVATE);
+        language.setSelection(Math.max(0, Math.min(codes.length - 1,
+                preferences.getInt("liveSourceLanguage", codes.length - 1))));
+        language.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                preferences.edit().putInt("liveSourceLanguage", position).apply();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         recognitionMode.setSelection(preferences.getBoolean("liveRecognitionOnline", false) ? 1 : 0);
         recognitionMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -53,21 +103,55 @@ final class TranslationPanel implements AutoCloseable {
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
-        panel.addView(recognitionMode);
-        transcribe = new Button(activity);
-        transcribe.setText("Trascrivi ambiente");
-        transcribe.setOnClickListener(v -> { if (translation == null) start(false); else close(); });
-        panel.addView(transcribe);
-        translate = new Button(activity);
-        translate.setText("Traduci ambiente");
-        translate.setOnClickListener(v -> { if (translation == null) start(true); else close(); });
-        panel.addView(translate);
-        status = new TextView(activity);
-        status.setText("Trascrizione e traduzione sul dispositivo");
+        paper.addView(recognitionMode);
+        status = new TextView(controls);
+        status.setTextColor(INK);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        panel.addView(status);
-        original = control(panel, "Mostra originale", true);
-        italian = control(panel, "Mostra traduzione italiana", true);
+        paper.addView(status);
+        transcript = new EditText(controls);
+        transcript.setTextColor(INK);
+        transcript.setHighlightColor(0xff275a39);
+        transcript.setTextSize(16);
+        transcript.setTypeface(Typeface.MONOSPACE);
+        transcript.setGravity(Gravity.TOP | Gravity.START);
+        transcript.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        transcript.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        transcript.setBackground(shape(0xff101813, 5, 0xff315940));
+        transcript.setPadding(dp(10), dp(8), dp(10), dp(8));
+        transcript.setVerticalScrollBarEnabled(true);
+        transcript.setContentDescription("Originale e traduzione italiana");
+        paper.addView(transcript, new LinearLayout.LayoutParams(-1, 0, 1));
+        var actions = new LinearLayout(controls);
+        actions.setGravity(Gravity.END);
+        paper.addView(actions);
+        live = new Button(controls);
+        live.setAllCaps(false);
+        live.setTextColor(INK);
+        live.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff1a472c));
+        live.setText("Avvia");
+        live.setOnClickListener(v -> { if (translation == null) start(); else close(); });
+        actions.addView(live);
+        var copy = new Button(controls);
+        copy.setAllCaps(false);
+        copy.setTextColor(INK);
+        copy.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff1a472c));
+        copy.setText("Copia tutto");
+        copy.setOnClickListener(v -> {
+            ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+            if (clipboard != null && transcript.length() > 0) clipboard.setPrimaryClip(
+                    ClipData.newPlainText("Trascrizione", transcript.getText().toString()));
+        });
+        actions.addView(copy);
+        var done = new Button(controls);
+        done.setAllCaps(false);
+        done.setTextColor(INK);
+        done.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff1a472c));
+        done.setText("Chiudi");
+        done.setOnClickListener(v -> notebook.dismiss());
+        actions.addView(done);
+        paper.requestFocus();
+
         events = new ToggleButton(activity);
         events.setTextOff("Attiva eventi sonori");
         events.setTextOn("Disattiva eventi sonori");
@@ -97,27 +181,8 @@ final class TranslationPanel implements AutoCloseable {
             thresholdLabel.setVisibility(visibility);
             eventThreshold.setVisibility(visibility);
             eventOptions();
-            renderHistory();
         });
         speech = control(panel, "Riproduci voce sintetica italiana", false);
-        history = new ScrollView(activity);
-        history.setFillViewport(true);
-        history.setVerticalScrollBarEnabled(true);
-        history.setOnTouchListener((view, event) -> {
-            int action = event.getActionMasked();
-            readingHistory = action != android.view.MotionEvent.ACTION_UP
-                && action != android.view.MotionEvent.ACTION_CANCEL;
-            history.getParent().requestDisallowInterceptTouchEvent(readingHistory);
-            return false;
-        });
-        panel.addView(history, new LinearLayout.LayoutParams(-1,
-            Math.round(200 * activity.getResources().getDisplayMetrics().density)));
-        transcript = new TextView(activity);
-        transcript.setTextSize(16);
-        transcript.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-        history.addView(transcript);
-        original.setOnCheckedChangeListener((button, checked) -> renderHistory());
-        italian.setOnCheckedChangeListener((button, checked) -> renderHistory());
         speech.setOnCheckedChangeListener((button, enabled) -> {
             if (!enabled) {
                 if (voice != null) voice.close();
@@ -134,6 +199,68 @@ final class TranslationPanel implements AutoCloseable {
         remote.setOnCheckedChangeListener((button,on)->updateRemote());
         ambient = volume(panel, "Mix ambiente", 100);
         translated = volume(panel, "Mix italiano", 35);
+    }
+
+    private ArrayAdapter<String> notebookChoices(Context context, String[] choices) {
+        return new ArrayAdapter<>(context, android.R.layout.simple_spinner_item, choices) {
+            @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+                TextView text = (TextView) super.getView(position, recycled, parent);
+                text.setTextColor(INK);
+                return text;
+            }
+
+            @Override public View getDropDownView(int position, View recycled, android.view.ViewGroup parent) {
+                TextView text = (TextView) super.getDropDownView(position, recycled, parent);
+                text.setTextColor(INK);
+                text.setBackgroundColor(PAPER);
+                return text;
+            }
+        };
+    }
+
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable shape(int color, int radius, int stroke) {
+        var background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radius));
+        background.setStroke(dp(1), stroke);
+        return background;
+    }
+
+    private void addRings(LinearLayout paper) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER);
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        paper.addView(row, new LinearLayout.LayoutParams(-1, dp(22)));
+        for (int i = 0; i < 5; i++) {
+            View ring = new View(activity);
+            ring.setBackground(shape(BRAZIL_GREEN, 8, BRAZIL_YELLOW));
+            var size = new LinearLayout.LayoutParams(dp(9), dp(17));
+            size.setMargins(dp(10), 0, dp(10), 0);
+            row.addView(ring, size);
+        }
+    }
+
+    private void openNotebook() {
+        notebook.show();
+        var window = notebook.getWindow();
+        if (window != null) {
+            var screen = activity.getWindowManager().getCurrentWindowMetrics().getBounds();
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(screen.width() - dp(28), dp(520)),
+                    Math.min((int) (screen.height() * .78), dp(700)));
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        if (translation == null) start();
+    }
+
+    void destroy() {
+        if (notebook.isShowing()) notebook.dismiss();
+        else close();
     }
 
     private Switch control(LinearLayout panel, String label, boolean enabled) {
@@ -171,7 +298,7 @@ final class TranslationPanel implements AutoCloseable {
         }
     }
 
-    private void start(boolean translateSpeech) {
+    private void start() {
         String code = codes[language.getSelectedItemPosition()];
         var mode = recognitionMode.getSelectedItemPosition() == 1
             ? DeviceLanguage.LiveMode.ONLINE : DeviceLanguage.LiveMode.OFFLINE;
@@ -179,9 +306,9 @@ final class TranslationPanel implements AutoCloseable {
         catch (java.io.IOException error) { showStatus(error.getMessage()); return; }
         attached = ListeningService.currentSession();
         if (attached == null) { showStatus("Attiva prima Ascolta con le cuffie."); return; }
-        translating = translateSpeech && !code.equals("it");
-        segments.clear();
-        transcript.setText("");
+        translating = !code.equals("it");
+        for (Object anchor : untranslated.values()) transcript.getText().removeSpan(anchor);
+        untranslated.clear();
         if (translating && speech.isChecked()) voice = new ItalianVoice(activity);
         translation = new AmbientTranslation(activity, code, this::show, this::showStatus,
             true, translating, events.isChecked(), eventThreshold.getProgress() / 100f, mode);
@@ -190,20 +317,19 @@ final class TranslationPanel implements AutoCloseable {
         setVolume();
         language.setEnabled(false);
         recognitionMode.setEnabled(false);
-        transcribe.setEnabled(!translateSpeech);
-        translate.setEnabled(translateSpeech);
-        if (translateSpeech) translate.setText("Ferma ambiente LIVE");
-        else transcribe.setText("Ferma trascrizione");
+        live.setText("Ferma");
         showStatus(mode == DeviceLanguage.LiveMode.ONLINE
             ? "In ascolto · online. L’audio può essere inviato al servizio Android."
             : "In ascolto · offline");
     }
 
     private void show(AmbientTranslation.Segment entry) {
-        if (entry.original().isEmpty()) segments.remove(entry.number());
-        else if (segments.size() < 120 || entry.number() >= segments.firstKey()) segments.put(entry.number(), entry);
-        while (segments.size() > 120) segments.pollFirstEntry();
-        renderHistory();
+        if (entry.event()) {
+            showStatus(entry.original());
+            return;
+        }
+        if (entry.provisional() || entry.original().isBlank()) return;
+        appendSpeech(entry);
         ListeningSession target = attached;
         if (!entry.provisional() && speech.isChecked() && voice != null && !entry.italian().isEmpty()
                 && !voice.speak(entry.italian(), pcm -> activity.runOnUiThread(() -> {
@@ -213,48 +339,35 @@ final class TranslationPanel implements AutoCloseable {
                 }))) showStatus("Voce italiana occupata o non installata");
     }
 
-    private void renderHistory() {
-        int previousY = history.getScrollY();
-        boolean follow = !readingHistory && !history.canScrollVertically(1);
-        var text = new android.text.SpannableStringBuilder();
-        var bidi = android.text.BidiFormatter.getInstance();
-        for (var item : segments.values()) {
-            if (item.event() && !events.isChecked()) continue;
-            boolean showSource = !translating || item.spokenItalian() || original.isChecked();
-            boolean showItalian = translating && italian.isChecked() && !item.italian().isEmpty();
-            if (!item.event() && !showSource && !showItalian) continue;
-            if (text.length() > 0) {
-                boolean paragraph = translating || item.event() || text.charAt(text.length() - 1) == ']';
-                text.append(paragraph ? "\n\n" : " ");
+    private void appendSpeech(AmbientTranslation.Segment entry) {
+        var text = transcript.getText();
+        boolean translate = translating && !entry.spokenItalian();
+        if (entry.italian().isEmpty()) {
+            if (text.length() != 0) text.append("\n\n");
+            text.append(android.text.BidiFormatter.getInstance().unicodeWrap(entry.original()));
+            if (translate) {
+                Object anchor = new Object();
+                int end = text.length();
+                text.setSpan(anchor, end, end, Spannable.SPAN_MARK_MARK);
+                untranslated.put(entry.number(), anchor);
             }
-            int start = text.length();
-            if (item.event()) {
-                text.append(item.original());
-                text.setSpan(new android.text.style.ForegroundColorSpan(0xff80dfe7), start, text.length(), 0);
-            } else {
-                if (showSource) {
-                    text.append(bidi.unicodeWrap(item.original()));
-                }
-                if (showItalian) {
-                    if (text.length() > start) text.append("\n");
-                    text.append("Italiano · ").append(item.italian());
-                }
-                if (item.provisional()) {
-                    text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.ITALIC),
-                        start, text.length(), 0);
-                }
-            }
+            return;
         }
-        transcript.setText(text);
-        if (follow) history.post(() -> {
-            if (!readingHistory && history.getScrollY() == previousY) {
-                history.scrollTo(0, transcript.getHeight());
-            }
-        });
+        Object anchor = untranslated.remove(entry.number());
+        int position = anchor == null ? -1 : text.getSpanStart(anchor);
+        if (anchor != null) text.removeSpan(anchor);
+        if (position < 0 || text.length() == 0) {
+            if (text.length() != 0) text.append("\n\n");
+            text.append("Italiano: ").append(entry.italian());
+        } else {
+            text.insert(position, "\nItaliano: " + entry.italian());
+        }
     }
 
     private void showStatus(String message) {
-        if (message != null && !message.contentEquals(status.getText())) status.setText(message);
+        if (message == null || TextUtils.equals(message, status.getText())) return;
+        status.setText(message);
+        panelStatus.setText(message);
     }
 
     void remoteAudio(short[] pcm) {
@@ -267,7 +380,7 @@ final class TranslationPanel implements AutoCloseable {
         if (remote.isChecked() && translation != null && translating) {
             remoteTranslation = new AmbientTranslation(activity,codes[language.getSelectedItemPosition()],entry->{
                 remoteTranscript.setText("COMUNICAZIONE REMOTA\nOriginale\n"+entry.original()+
-                    "\nItaliano\n"+(entry.italian().isBlank()?"In elaborazione…":entry.italian()));
+                    (entry.italian().isBlank() ? "" : "\nItaliano\n" + entry.italian()));
                 if (voice != null && speech.isChecked() && !entry.italian().isBlank()) {
                     ListeningSession target=attached;
                     voice.speak(entry.italian(),pcm->activity.runOnUiThread(()->{
@@ -296,10 +409,7 @@ final class TranslationPanel implements AutoCloseable {
         attached = null;
         language.setEnabled(true);
         recognitionMode.setEnabled(true);
-        transcribe.setEnabled(true);
-        translate.setEnabled(true);
-        transcribe.setText("Trascrivi ambiente");
-        translate.setText("Traduci ambiente");
-        status.setText("Ambiente LIVE fermo");
+        live.setText("Avvia");
+        showStatus("Ambiente LIVE fermo");
     }
 }

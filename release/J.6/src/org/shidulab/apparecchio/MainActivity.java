@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         phonePlayback.stop();
         if (emergency != null) emergency.close();
-        if (translation != null) translation.close();
+        if (translation != null) translation.destroy();
         if (voiceBox != null) voiceBox.close();
         if (connect != null) connect.close();
         if (nearby != null) nearby.close();
