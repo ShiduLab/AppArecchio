@@ -2,14 +2,6 @@
 
 ## Versioni e manuale
 
-**AppArecchio J.6.1 · Collaudo del 19 dicembre 2026** · [Scarica APK di collaudo](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6.1-collaudo.apk) · [Sorgenti e compilazione](release/J.6.1) · [Novità nella scheda](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html#j61-collaudo) · [Manuale aggiornato](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#j61-trascrizione).
-
-La trascrizione in tempo reale ha priorità sulla traduzione: il testo originale è mostrato progressivamente anche offline. ASC precarica il modello, elabora segmenti adattivi e mostra i risultati parziali. Il rilevamento automatico applica il contesto audio ridotto anche alla prima identificazione della lingua. La traduzione viene accodata e avviata quando il riconoscimento è libero; se già avviata può ancora utilizzare risorse di sistema.
-
-**Test software su Samsung SM-A155F, Android 15, con audio PCM sintetico:** primo testo italiano J.6 5,31 s, J.6.1 2,14 s (circa −60%); modalità automatica J.6.1: italiano 2,70 s e arabo 4,12 s. Non sono misure di latenza microfono-cuffie né garanzie per qualsiasi voce o lingua. Rimangono da verificare accuratezza nel parlato reale e completamento della traduzione differita. Preferire cuffie cablate per minimizzare il ritardo d'ascolto.
-
-La J.6 resta stabile; la J.6.1 è una variante Android di collaudo con identificativo separato.
-
 **Ultima Versione Stabile · AppArecchio J.6** · [Scarica l’APK](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6-Trascrizione.apk) · [Sorgenti e compilazione](release/J.6) · [Manuale](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#traduzione)
 
 [Archivio della prima J.6](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6.apk)
@@ -28,20 +20,20 @@ BustaBanda aggiunge Bassi, Medi e Alti sotto il titolo e agisce prima dell’equ
 
 In **Comunica**, **Stanze J IRC** apre la creazione e l’accesso nel browser. Il creatore può usare Kick e Ban dal menu sul partecipante. Il pannello J IRC Operator richiede credenziali configurate sul server. [Sorgenti del servizio e pubblicazione](servizio-jirc/Pubblicazione.md).
 
-Sotto **Guadagno**, il cursore **Boost volume** aggiunge fino a +24 dB. Gli inviti aprono il browser predefinito. In **Comunica** puoi creare una nuova stanza Internet anche quando ne hai già una aperta. Il link e lo stato della connessione compaiono sotto i comandi. Nel browser la chat comune ha i partecipanti a lato. Seleziona un nome per aprire una conversazione privata.
+Sotto **Guadagno**, il cursore **Boost volume** aggiunge fino a +24 dB. Gli inviti aprono il browser predefinito. Sotto **Guadagno**, il cursore **Boost volume** aggiunge fino a +24 dB. Gli inviti aprono il browser predefinito. In **Comunica** puoi creare una nuova stanza Internet anche quando ne hai già una aperta. Il link e lo stato della connessione compaiono sotto i comandi. Nel browser la chat comune ha i partecipanti a lato. Seleziona un nome per aprire una conversazione privata.
 
 **Emergenza** apre la rubrica e accoda il messaggio sul telefono. Testo e ultima posizione disponibile viaggiano via SMS, il vocale via MMS. Il pulsante 112 chiede due conferme prima di aprire il tastierino. [Istruzioni](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#emergenza).
 
 BustaBanda esclude la frequenza selezionata con un filtro più stretto. La trascrizione LIVE passa al riconoscitore audio continuo e presenta il testo italiano senza numerazione. Gli eventi sonori si attivano con un pulsante dedicato e sono spenti all’avvio.
 
-1. Nella J.1.RC, **Ambiente LIVE** separava **Trascrivi ambiente** e **Traduci ambiente**. L’italiano è predefinito. Puoi scegliere anche inglese, arabo standard, mandarino o spagnolo. Il pannello mostra parole provvisorie, testo confermato e segnalazioni degli eventi sonori con soglia regolabile.
+1. **Ambiente LIVE** separa **Trascrivi ambiente** e **Traduci ambiente**. L’italiano è predefinito. Puoi scegliere anche inglese, arabo standard, mandarino o spagnolo. Il pannello mostra parole provvisorie, testo confermato e segnalazioni degli eventi sonori con soglia regolabile.
 2. **Dialogo, voce e file** apre i comandi di prossimità e Internet. Comprende richieste di consenso, voce, messaggi e scambio di file tra telefoni vicini. Il browser permette di entrare con un invito, leggere e scrivere in stanza.
 3. **VoiceBox** conserva bozze di testo e vocali sul telefono. La posizione si condivide su richiesta e con conferma.
 4. **Manuale** con schermata completa, rimandi ai controlli e cellulare TePorto per navigare su ShiduLab.
 
 ## Ascolto ambientale e versione stabile
 
-AppArecchio è un’app Android di ShiduLab per regolare l’ascolto di voci e suoni nell’ambiente. Usa il microfono integrato del telefono e riproduce il segnale in mono nelle cuffie. L’elaborazione avviene sul dispositivo. L’ascolto ambientale di base conserva i profili nella memoria privata e non richiede accesso alla rete. Le funzioni di VoiceBox, riconoscimento online, traduzione (download iniziale dei modelli) e comunicazione hanno requisiti propri.
+AppArecchio è un’app Android di ShiduLab per regolare l’ascolto di voci e suoni nell’ambiente. Usa il microfono integrato del telefono e riproduce il segnale in mono nelle cuffie. L’elaborazione avviene sul dispositivo. L’app conserva i profili nella memoria privata, non salva registrazioni e non richiede accesso alla rete.
 
 ## BustaBanda e controlli
 
