@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.application' version '8.7.3'
 }
+def appVersion = 'J.6.1'
 def service = providers.gradleProperty('occhioService').orElse('').get().trim()
 def serviceUri = service.isEmpty() ? null : new URI(service.endsWith('/') ? service : service + '/')
 if (serviceUri != null && (serviceUri.scheme != 'https' || !serviceUri.host || serviceUri.userInfo || serviceUri.query || serviceUri.fragment)) {
@@ -20,7 +21,8 @@ android {
         minSdk 30
         targetSdk 35
         versionCode 41
-        versionName 'J.6.1'
+        versionName appVersion
+        resValue 'string', 'app_name', 'AppArecchio ' + appVersion
         ndk { abiFilters 'arm64-v8a' }
         buildConfigField 'String', 'OCCHIO_SERVICE', groovy.json.JsonOutput.toJson(serviceUri?.toString() ?: '')
     }

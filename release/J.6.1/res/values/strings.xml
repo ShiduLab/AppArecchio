@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">AppArecchio J.6</string>
+    <!-- app_name generated from appVersion in build.gradle -->
 </resources>
 
 
