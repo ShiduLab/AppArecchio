@@ -2,13 +2,13 @@
 
 ## Versioni e manuale
 
-> **AppArecchio J.6.1 · Collaudo del 19 dicembre 2026** — variante Android separata dalla versione stabile.
->
-> La trascrizione in tempo reale ha priorità sulla traduzione: il testo originale viene mostrato progressivamente, anche offline, senza attendere la traduzione italiana. ASC precarica il modello, elabora segmenti adattivi e mostra i risultati parziali; il rilevamento automatico applica il contesto audio ridotto anche alla prima identificazione della lingua. La traduzione viene accodata e avviata quando il riconoscimento è libero; se già avviata, può ancora usare risorse di sistema.
->
-> **Collaudo su Samsung SM-A155F, Android 15 (audio PCM sintetico):** primo risultato italiano 5,31 s con J.6 e 2,14 s con J.6.1 (circa −60%); con rilevamento automatico J.6.1: 2,70 s in italiano e 4,12 s in arabo. Non sono misure di latenza microfono-cuffie né garanzie per qualsiasi voce o lingua. Rimangono da verificare accuratezza nel parlato reale e completamento della traduzione differita. Preferire cuffie cablate per minimizzare il ritardo d'ascolto.
->
-> [Scheda AppArecchio](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html) · [Manuale, sezione Trascrizione](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#traduzione). La J.6.1 è una build di collaudo; la J.6 resta stabile.
+**AppArecchio J.6.1 · Collaudo del 19 dicembre 2026** · [Scarica APK di collaudo](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6.1-collaudo.apk) · [Sorgenti e compilazione](release/J.6.1) · [Novità nella scheda](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-Tattico.html#j61-collaudo) · [Manuale aggiornato](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#j61-trascrizione).
+
+La trascrizione in tempo reale ha priorità sulla traduzione: il testo originale è mostrato progressivamente anche offline. ASC precarica il modello, elabora segmenti adattivi e mostra i risultati parziali. Il rilevamento automatico applica il contesto audio ridotto anche alla prima identificazione della lingua. La traduzione viene accodata e avviata quando il riconoscimento è libero; se già avviata può ancora utilizzare risorse di sistema.
+
+**Test software su Samsung SM-A155F, Android 15, con audio PCM sintetico:** primo testo italiano J.6 5,31 s, J.6.1 2,14 s (circa −60%); modalità automatica J.6.1: italiano 2,70 s e arabo 4,12 s. Non sono misure di latenza microfono-cuffie né garanzie per qualsiasi voce o lingua. Rimangono da verificare accuratezza nel parlato reale e completamento della traduzione differita. Preferire cuffie cablate per minimizzare il ritardo d'ascolto.
+
+La J.6 resta stabile; la J.6.1 è una variante Android di collaudo con identificativo separato.
 
 **Ultima Versione Stabile · AppArecchio J.6** · [Scarica l’APK](https://www.shidulab.org/SofficiWare-ShiduLab/AppArecchio-J.6-Trascrizione.apk) · [Sorgenti e compilazione](release/J.6) · [Manuale](https://www.shidulab.org/SofficiWare-ShiduLab/Manuale-AppArecchio.html#traduzione)
 
